@@ -22,9 +22,9 @@ export function ViewsChart({ data, label }: { data: MonthlyMetric[]; label: stri
     label: `${month.format(new Date(`${item.month}-01T00:00:00Z`)).replace(".", "")}${item.status === "partial" ? " …" : ""}`,
   }));
   return (
-    <div className="h-[310px] w-full sm:h-[380px]">
+    <div className="h-[220px] w-full sm:h-[380px] 2xl:h-full 2xl:min-h-[150px]">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={values} margin={{ top: 12, right: 12, left: -14 }}>
+        <LineChart data={values} margin={{ top: 12, right: 28, left: -14 }}>
           <CartesianGrid vertical={false} stroke="#e5e9ef" />
           <XAxis
             dataKey="label"

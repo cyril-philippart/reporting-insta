@@ -36,7 +36,7 @@ import {
   type ReportData,
   type TopContent,
 } from "@/lib/reporting/types";
-import { formatDayMonth, formatPeriodLabel } from "@/lib/reporting/dates";
+import { formatDayMonth, formatPeriodLabel, formatPeriodShort } from "@/lib/reporting/dates";
 import { ViewsChart } from "./views-chart";
 
 const number = new Intl.NumberFormat("fr-FR");
@@ -457,7 +457,7 @@ export function Dashboard() {
   return (
     <main className="min-h-screen bg-[#f4f6f8] text-[#172033]">
       <header className="border-b border-[#dfe3e8] bg-white">
-        <div className="mx-auto flex max-w-[1240px] items-center justify-between px-5 py-5 sm:px-8">
+        <div className="mx-auto flex max-w-[2400px] items-center justify-between px-5 py-4 sm:px-8 2xl:px-12">
           <div className="flex items-center gap-3">
             <div className="grid size-9 place-items-center rounded-md bg-[#172033] text-sm font-bold text-white">
               C
@@ -476,7 +476,7 @@ export function Dashboard() {
           </button>
         </div>
       </header>
-      <div className="mx-auto max-w-[1240px] px-5 py-8 sm:px-8 sm:py-10">
+      <div className="mx-auto max-w-[2400px] px-5 py-8 sm:px-8 2xl:px-12 2xl:py-8">
         {emailOpen && (
           <EmailDialog
             recipient={emailRecipient}
@@ -614,17 +614,56 @@ export function Dashboard() {
             </div>
           </div>
         )}
-        <div className="mb-7">
-          <h1 className="text-2xl font-bold sm:text-3xl">
-            Performances Instagram
-          </h1>
-          <p className="mt-2 text-sm text-[#687386]">
-            Analyse des performances du compte professionnel
-          </p>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold sm:text-3xl">
+              Performances Instagram
+            </h1>
+            <p className="mt-2 text-sm text-[#687386]">
+              Analyse des performances du compte professionnel
+            </p>
+          </div>
+          {report && !loading && (
+            // Mobile: three equal buttons on one row with short labels.
+            <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:gap-3">
+              <button
+                onClick={previewPdf}
+                disabled={pdfLoading}
+                className="flex h-10 items-center justify-center gap-1.5 bg-[#172033] px-2 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-60 sm:gap-2 sm:px-4"
+              >
+                {pdfLoading ? (
+                  <LoaderCircle size={17} className="animate-spin" />
+                ) : (
+                  <Eye size={17} />
+                )}
+                <span className="sm:hidden">Aperçu</span>
+                <span className="hidden sm:inline">Aperçu du PDF</span>
+              </button>
+              <button
+                onClick={openEmailDialog}
+                className="flex h-10 items-center justify-center gap-1.5 border border-[#bfc7d1] bg-white px-2 text-sm font-semibold hover:bg-[#f5f7f9] sm:gap-2 sm:px-4"
+              >
+                <Mail size={17} />
+                <span className="sm:hidden">E-mail</span>
+                <span className="hidden sm:inline">Envoyer par e-mail</span>
+              </button>
+              <button
+                onClick={download}
+                disabled={pdfLoading}
+                className="flex h-10 items-center justify-center gap-1.5 border border-[#bfc7d1] bg-white px-2 text-sm font-semibold hover:bg-[#f5f7f9] disabled:opacity-60 sm:gap-2 sm:px-4"
+              >
+                <Download size={17} />
+                <span className="sm:hidden">PDF</span>
+                <span className="hidden sm:inline">
+                  {pdfLoading ? "Génération…" : "Télécharger le rapport PDF"}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
         <form
           onSubmit={load}
-          className="grid items-end gap-4 border-y border-[#dfe3e8] bg-white px-5 py-5 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:px-6"
+          className="-mx-5 grid grid-cols-2 items-end gap-3 border-y border-[#dfe3e8] bg-white px-5 py-4 sm:mx-0 sm:gap-4 sm:px-5 sm:py-5 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:px-6 [&>*:first-child]:col-span-2 [&>*:last-child]:col-span-2 lg:[&>*:first-child]:col-span-1 lg:[&>*:last-child]:col-span-1"
         >
           <AccountSelect
             accounts={accounts}
@@ -678,37 +717,10 @@ export function Dashboard() {
             </p>
           </Status>
         ) : (
-          <>
-            <div className="mt-8 flex flex-wrap justify-end gap-3">
-              <button
-                onClick={previewPdf}
-                disabled={pdfLoading}
-                className="flex h-10 items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-60"
-              >
-                {pdfLoading ? (
-                  <LoaderCircle size={17} className="animate-spin" />
-                ) : (
-                  <Eye size={17} />
-                )}{" "}
-                Aperçu du PDF
-              </button>
-              <button
-                onClick={openEmailDialog}
-                className="flex h-10 items-center justify-center gap-2 border border-[#bfc7d1] bg-white px-4 text-sm font-semibold hover:bg-[#f5f7f9]"
-              >
-                <Mail size={17} />
-                Envoyer par e-mail
-              </button>
-              <button
-                onClick={download}
-                disabled={pdfLoading}
-                className="flex h-10 items-center justify-center gap-2 border border-[#bfc7d1] bg-white px-4 text-sm font-semibold hover:bg-[#f5f7f9] disabled:opacity-60"
-              >
-                <Download size={17} />
-                {pdfLoading ? "Génération…" : "Télécharger le rapport PDF"}
-              </button>
-            </div>
-            <section className="mt-6 border-l-[3px] border-[#45a7ee] bg-white px-6 py-5 shadow-[0_2px_8px_rgba(23,32,51,0.04)]">
+          // Wide screens: main column (KPIs + charts) with a right sidebar
+          // (AI analysis on top, top contents below). Narrow screens: one column.
+          <div className="mt-6 flex flex-col gap-y-6 sm:gap-y-8 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-rows-[auto_1fr] 2xl:items-start 2xl:gap-x-8 2xl:gap-y-6">
+            <section className="order-2 border-l-[3px] border-[#45a7ee] bg-white px-4 py-4 shadow-[0_2px_8px_rgba(23,32,51,0.04)] sm:px-6 sm:py-5 lg:order-none 2xl:col-start-2 2xl:row-start-1">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Sparkles size={19} className="text-[#238bd0]" />
@@ -732,7 +744,7 @@ export function Dashboard() {
                 <textarea
                   value={analysis}
                   onChange={(event) => setAnalysis(event.target.value)}
-                  rows={5}
+                  rows={8}
                   maxLength={1400}
                   className="mt-4 w-full resize-y border border-[#dfe3e8] bg-[#fafbfc] p-4 text-base leading-7 outline-none focus:border-[#238bd0]"
                 />
@@ -743,31 +755,37 @@ export function Dashboard() {
                 </p>
               )}
             </section>
-            <KpiOverview report={report} />
-            <div className="mb-4 mt-10 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 className="text-xl font-bold">Historique des performances</h2>
-              <p className="text-sm italic text-[#687386]">
-                Mensuel depuis juillet 2026 · … mois en cours
-              </p>
+            {/* 2xl: h-0 + min-h-full keeps this column out of the row sizing, so the
+                sidebar sets the height and the charts shrink to end level with it. */}
+            <div className="order-1 min-w-0 lg:order-none 2xl:col-start-1 2xl:row-span-2 2xl:row-start-1 2xl:flex 2xl:h-0 2xl:min-h-full 2xl:flex-col 2xl:self-stretch">
+              <KpiOverview report={report} />
+              <div className="mb-4 mt-8 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h2 className="text-xl font-bold">Historique des performances</h2>
+                <p className="text-sm italic text-[#687386]">
+                  Mensuel depuis juillet 2026 · … mois en cours
+                </p>
+              </div>
+              <section className="grid gap-2 sm:gap-4 lg:grid-cols-2 2xl:min-h-0 2xl:flex-1 2xl:grid-cols-3 2xl:grid-rows-2">
+                {METRIC_ORDER.filter((metric) => report.metrics?.[metric]).map(
+                  (metric) => (
+                    <MetricPanel
+                      key={metric}
+                      metric={metric}
+                      data={report.metrics[metric]}
+                      previousPeriod={report.previousPeriod}
+                      history={report.history?.[metric] ?? []}
+                    />
+                  ),
+                )}
+              </section>
             </div>
-            <section className="grid gap-4 lg:grid-cols-2">
-              {METRIC_ORDER.filter((metric) => report.metrics?.[metric]).map(
-                (metric) => (
-                  <MetricPanel
-                    key={metric}
-                    metric={metric}
-                    data={report.metrics[metric]}
-                    previousPeriod={report.previousPeriod}
-                    history={report.history?.[metric] ?? []}
-                  />
-                ),
-              )}
-            </section>
-            <TopContentSection
-              items={report.topContent ?? []}
-              period={report.period}
-            />
-          </>
+            <div className="order-3 lg:order-none 2xl:col-start-2 2xl:row-start-2">
+              <TopContentSection
+                items={report.topContent ?? []}
+                period={report.period}
+              />
+            </div>
+          </div>
         )}
       </div>
     </main>
@@ -1099,13 +1117,13 @@ function KpiOverview({ report }: { report: ReportData }) {
   const hasFollowersCount =
     typeof followersCount === "number" && Number.isFinite(followersCount);
   return (
-    <section className="mt-6">
+    <section>
       <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="text-xl font-bold">Vue d’ensemble</h2>
         <p className="text-sm italic text-[#687386]">{periodLabel}</p>
       </div>
-      <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_3fr]">
-        <article className="flex min-h-32 flex-col justify-between rounded-[6px] border border-[#dfe3e8] bg-white p-4 shadow-[0_2px_8px_rgba(23,32,51,0.05)] lg:min-h-0">
+      <div className="grid gap-2 sm:gap-3 lg:grid-cols-[minmax(220px,1fr)_3fr] 2xl:grid-cols-7">
+        <article className="flex flex-row flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-[6px] border border-[#dfe3e8] bg-white p-3 shadow-[0_2px_8px_rgba(23,32,51,0.05)] sm:min-h-32 sm:flex-col sm:flex-nowrap sm:items-stretch sm:p-4 lg:min-h-0 2xl:min-h-28">
           <div className="flex items-center gap-1.5 text-sm font-medium text-[#687386]">
             Followers au total
             <InfoPopover
@@ -1113,14 +1131,15 @@ function KpiOverview({ report }: { report: ReportData }) {
               description="Le nombre total de comptes qui suivent actuellement votre compte Instagram. Cette valeur est une photographie au moment de la récupération."
             />
           </div>
-          <div className="my-3 text-3xl font-bold">
+          <div className="text-2xl font-bold sm:my-3 sm:text-3xl 2xl:my-2 2xl:text-2xl">
             {hasFollowersCount ? number.format(followersCount) : "Indisponible"}
           </div>
-          <div className="text-xs italic text-[#7b8493]">
+          <div className="w-full text-xs italic text-[#7b8493] sm:w-auto">
             Total au {formatDayMonth(report.period.end)}
           </div>
         </article>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {/* From 2xl the six metric cards join the follower card on a single 7-column row. */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 2xl:contents">
           {METRIC_ORDER.map((metric) => {
             const data = report.metrics[metric];
             if (!data) return null;
@@ -1128,18 +1147,19 @@ function KpiOverview({ report }: { report: ReportData }) {
             return (
               <article
                 key={metric}
-                className="min-h-24 rounded-[6px] border border-[#dfe3e8] bg-white p-4 shadow-[0_2px_8px_rgba(23,32,51,0.05)]"
+                className="rounded-[6px] border border-[#dfe3e8] bg-white p-2.5 shadow-[0_2px_8px_rgba(23,32,51,0.05)] sm:min-h-24 sm:p-4"
               >
-                <div className="text-sm font-medium text-[#687386]">
-                  {METRICS[metric].label}
+                <div className="truncate text-xs font-medium leading-tight text-[#687386] sm:text-sm">
+                  <span className="sm:hidden">{METRICS[metric].shortLabel}</span>
+                  <span className="hidden sm:inline">{METRICS[metric].label}</span>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <div className="text-2xl font-bold">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 sm:mt-3 sm:gap-y-1">
+                  <div className="text-lg font-bold sm:text-2xl">
                     {data.total === null ? "—" : number.format(data.total)}
                   </div>
                   {variation !== null ? (
                     <div
-                      className={`flex items-center gap-0.5 text-xs font-bold ${variation >= 0 ? "text-[#178153]" : "text-[#c03c44]"}`}
+                      className={`flex items-center gap-0.5 text-[11px] font-bold sm:text-xs ${variation >= 0 ? "text-[#178153]" : "text-[#c03c44]"}`}
                     >
                       {variation >= 0 ? (
                         <ArrowUpRight size={14} />
@@ -1178,9 +1198,50 @@ function MetricPanel({
   const definition = METRICS[metric];
   const variation = data.evolution;
   const unavailable = data.daily.filter((item) => item.value === null).length;
+  // Phones: collapsed accordion (header with total stays visible). From sm: always open.
+  const [open, setOpen] = useState(false);
+  const body = open ? "block" : "hidden sm:block";
+  const total = data.total === null ? "Indisponible" : number.format(data.total);
+  const variationColor =
+    variation === null
+      ? "text-[#687386]"
+      : variation >= 0
+        ? "text-[#178153]"
+        : "text-[#c03c44]";
+  const variationText =
+    variation === null
+      ? "Évolution indisponible"
+      : `${variation >= 0 ? "+" : ""}${variation.toFixed(1).replace(".", ",")} %`;
+  const VariationIcon =
+    variation === null ? null : variation >= 0 ? ArrowUpRight : ArrowDownRight;
   return (
-    <article className="border border-[#dfe3e8] bg-white">
-      <div className="border-b border-[#e5e9ef] px-5 py-5 sm:px-6">
+    <article className="border border-[#dfe3e8] bg-white 2xl:flex 2xl:min-h-0 2xl:flex-col">
+      {/* Phones: single-row accordion header. */}
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className={`flex w-full items-center gap-2 border-[#e5e9ef] px-3 py-2.5 text-left sm:hidden ${open ? "border-b" : ""}`}
+      >
+        <span className="min-w-0 truncate text-sm font-bold">
+          {definition.shortLabel}
+        </span>
+        <span className="ml-auto shrink-0 text-base font-semibold">{total}</span>
+        <span
+          className={`flex w-[4.75rem] shrink-0 items-center justify-end text-xs font-semibold ${variationColor}`}
+        >
+          {VariationIcon && <VariationIcon size={14} />}
+          {variation === null ? "—" : variationText}
+        </span>
+        <span className="shrink-0 text-[11px] italic text-[#7b8493]">
+          vs {formatPeriodShort(previousPeriod.start, previousPeriod.end)}
+        </span>
+        <ChevronDown
+          size={17}
+          className={`shrink-0 text-[#687386] transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      <div className="hidden border-b border-[#e5e9ef] px-6 py-5 sm:block 2xl:py-4">
         <div className="flex items-center gap-1.5">
           <h2 className="text-base font-bold">{definition.label}</h2>
           <InfoPopover
@@ -1188,21 +1249,12 @@ function MetricPanel({
             description={definition.description}
           />
         </div>
-        <div className="mt-5 flex flex-wrap items-end gap-x-3 gap-y-1">
-          <div className="text-4xl font-medium">
-            {data.total === null ? "Indisponible" : number.format(data.total)}
-          </div>
+        <div className="mt-5 flex flex-wrap items-end gap-x-3 gap-y-1 2xl:mt-3">
+          <div className="text-4xl font-medium 2xl:text-3xl">{total}</div>
           <div
-            className={`mb-1 flex items-center gap-1 text-sm font-semibold ${variation === null ? "text-[#687386]" : variation >= 0 ? "text-[#178153]" : "text-[#c03c44]"}`}
+            className={`mb-1 flex items-center gap-1 text-sm font-semibold ${variationColor}`}
           >
-            {variation === null ? null : variation >= 0 ? (
-              <ArrowUpRight size={17} />
-            ) : (
-              <ArrowDownRight size={17} />
-            )}{" "}
-            {variation === null
-              ? "Évolution indisponible"
-              : `${variation >= 0 ? "+" : ""}${variation.toFixed(1).replace(".", ",")} %`}
+            {VariationIcon && <VariationIcon size={17} />} {variationText}
           </div>
           <p className="mb-1 text-xs italic text-[#7b8493]">
             par rapport à{" "}
@@ -1210,11 +1262,11 @@ function MetricPanel({
           </p>
         </div>
       </div>
-      <div className="px-2 py-5 sm:px-4">
+      <div className={`px-1 py-3 sm:px-4 sm:py-5 2xl:min-h-0 2xl:flex-1 2xl:py-3 ${body}`}>
         <ViewsChart data={history} label={definition.label} />
       </div>
       {(unavailable > 0 || data.consistency.status === "mismatch") && (
-        <div className="border-t border-[#e5e9ef] bg-[#fffaf0] px-5 py-3 text-xs text-[#765a19]">
+        <div className={`border-t border-[#e5e9ef] bg-[#fffaf0] px-4 py-2.5 text-xs text-[#765a19] sm:px-5 sm:py-3 ${body}`}>
           {data.consistency.status === "mismatch"
             ? `Écart détecté : la somme quotidienne (${number.format(data.consistency.dailySum ?? 0)}) diffère du total Meta.`
             : `${unavailable} journée(s) indisponible(s) : la cohérence ne peut pas être vérifiée.`}
@@ -1233,7 +1285,7 @@ function TopContentSection({
 }) {
   const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
   return (
-    <section className="mt-10">
+    <section>
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="flex items-center gap-1.5">
           <h2 className="text-xl font-bold">Top contenus</h2>
@@ -1247,24 +1299,25 @@ function TopContentSection({
         </span>
       </div>
       {items.length ? (
-        <div className="grid gap-4 lg:grid-cols-3">
+        // Phones and sidebar (2xl): compact cards, thumbnail on the left.
+        <div className="grid gap-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-1 2xl:gap-3">
           {items.map((item, index) => (
             <article
               key={item.id}
-              className="overflow-hidden rounded-[6px] border border-[#dfe3e8] bg-white shadow-[0_3px_12px_rgba(23,32,51,0.06)]"
+              className="overflow-hidden rounded-[6px] border border-[#dfe3e8] bg-white shadow-[0_3px_12px_rgba(23,32,51,0.06)] max-sm:flex 2xl:flex"
             >
               {item.imageUrl ? (
                 <img
                   src={item.imageUrl}
                   alt={`Aperçu du contenu ${index + 1}`}
-                  className="aspect-[4/3] w-full bg-[#eef1f4] object-cover"
+                  className="aspect-[4/3] w-full bg-[#eef1f4] object-cover max-sm:m-3 max-sm:mr-0 max-sm:aspect-square max-sm:w-20 max-sm:shrink-0 max-sm:self-start max-sm:rounded-[4px] 2xl:aspect-auto 2xl:w-32 2xl:shrink-0"
                 />
               ) : (
-                <div className="grid aspect-[4/3] place-items-center bg-[#eef1f4] text-xs text-[#7b8493]">
+                <div className="grid aspect-[4/3] place-items-center bg-[#eef1f4] text-xs text-[#7b8493] max-sm:m-3 max-sm:mr-0 max-sm:aspect-square max-sm:w-20 max-sm:shrink-0 max-sm:self-start max-sm:px-1 max-sm:text-center 2xl:aspect-auto 2xl:w-32 2xl:shrink-0">
                   Aperçu indisponible
                 </div>
               )}
-              <div className="p-5">
+              <div className="min-w-0 flex-1 p-3 sm:p-5 2xl:p-4">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-bold uppercase text-[#687386]">
                     #{index + 1} · {item.type}
@@ -1279,13 +1332,13 @@ function TopContentSection({
                     <ExternalLink size={17} />
                   </a>
                 </div>
-                <div className="mt-2 text-xs text-[#7b8493]">
+                <div className="mt-0.5 text-[11px] text-[#7b8493] sm:mt-2 sm:text-xs">
                   Publié le {date.format(new Date(item.publishedAt))}
                 </div>
-                <p className="mt-3 line-clamp-2 min-h-10 text-sm leading-5 text-[#384456]">
+                <p className="mt-1.5 line-clamp-2 text-xs leading-4 text-[#384456] sm:mt-3 sm:min-h-10 sm:text-sm sm:leading-5 2xl:mt-2">
                   {item.caption || "Sans légende"}
                 </p>
-                <div className="mt-5 grid grid-cols-3 gap-2 border-t border-[#e5e9ef] pt-4">
+                <div className="mt-2 grid grid-cols-3 gap-2 border-t border-[#e5e9ef] pt-2 sm:mt-5 sm:pt-4 2xl:mt-3 2xl:pt-3">
                   <ContentStat
                     icon={<Eye size={15} />}
                     label="Vues"

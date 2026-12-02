@@ -75,3 +75,16 @@ export function validateInsightsPeriod(start: string, end: string, today = forma
   // No retention limit: Meta serves account insights well beyond 90 days (checked back to 2025).
   return { count: daysInclusive(start, end), previous: previousPeriod(start, end) };
 }
+
+const shortMonthFormatter = new Intl.DateTimeFormat("fr-FR", { month: "short", timeZone: "UTC" });
+const numericDayMonthFormatter = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
+
+/** Compact period label for mobile, e.g. "août" or "02/08–31/08". */
+export function formatPeriodShort(start: string, end: string): string {
+  const startDate = parseDate(start);
+  const endDate = parseDate(end);
+  const sameMonth = startDate.getUTCFullYear() === endDate.getUTCFullYear()
+    && startDate.getUTCMonth() === endDate.getUTCMonth();
+  if (sameMonth) return shortMonthFormatter.format(startDate);
+  return `${numericDayMonthFormatter.format(startDate)}–${numericDayMonthFormatter.format(endDate)}`;
+}

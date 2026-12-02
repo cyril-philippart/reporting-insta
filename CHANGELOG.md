@@ -19,6 +19,8 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - Suppression de la limite de 90 jours : toute période passée peut être consultée.
 - La carte « Clics sur un lien » devient « Clics sur le lien en bio » pour la distinguer de la métrique de Meta Business Suite.
 - À l’ouverture, le dernier rapport est rechargé depuis Meta au lieu d’être réaffiché tel quel.
+- Grand écran : interface pleine largeur, indicateurs sur une ligne, graphiques sur trois colonnes et colonne latérale pour l’analyse et le top contenus.
+- Mobile : actions sur une ligne, indicateurs par trois avec libellés courts, graphiques en accordéon compact et top contenus resserré.
 
 ### Fixed
 
