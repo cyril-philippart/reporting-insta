@@ -15,6 +15,8 @@ Le rapport inclut également les trois publications, carrousels ou Reels publié
 
 Les comptes Instagram se gèrent ensuite depuis **Gérer les comptes** dans l’en-tête. Le serveur vérifie chaque token auprès de Meta, puis l’enregistre chiffré dans SQLite. `INSTAGRAM_ACCESS_TOKEN` reste uniquement un secours de migration et peut être retiré une fois le compte ajouté depuis l’interface.
 
+Les tokens longue durée expirent 60 jours après leur émission. Le serveur vérifie les comptes au démarrage puis toutes les 12 h, et renouvelle tout token âgé d’au moins 7 jours via `refresh_access_token` (`src/lib/instagram/token-refresh.ts`). Une notification apparaît dans l’application après chaque renouvellement. Un token déjà expiré ne peut plus être renouvelé : il faut le régénérer dans l’app Meta.
+
 Le token est lu uniquement par `src/lib/instagram/client.ts`. Il ne doit jamais être préfixé par `NEXT_PUBLIC_`.
 
 ## Commandes

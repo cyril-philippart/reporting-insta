@@ -51,6 +51,13 @@ function emailPeriodLabel(date: string) {
   return /^[aeiouyh]/i.test(month) ? `d’${month}` : `de ${month}`;
 }
 
+type TokenRefreshNotice = {
+  id: string;
+  username: string;
+  refreshedAt: string;
+  expiresAt: string | null;
+};
+
 type ManagedAccount = {
   id: string;
   username: string;
@@ -125,6 +132,7 @@ export function Dashboard() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [accountLoading, setAccountLoading] = useState(false);
   const [adminError, setAdminError] = useState("");
+  const [tokenNotices, setTokenNotices] = useState<TokenRefreshNotice[]>([]);
   // Last report saved in the browser: its period and account are restored, but its
   // figures are never shown as-is — the report is refetched from Meta on page load.
   useEffect(() => {
@@ -211,6 +219,25 @@ export function Dashboard() {
         setAuthenticated(true);
       });
   }, []);
+  // Tokens renewed in the background since the last visit (see lib/instagram/token-refresh).
+  useEffect(() => {
+    if (!authenticated) return;
+    fetch("/api/accounts/token-refresh")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data: TokenRefreshNotice[]) => setTokenNotices(data))
+      .catch(() => {
+        /* The notice is informative only. */
+      });
+  }, [authenticated]);
+  function dismissTokenNotices() {
+    const ids = tokenNotices.map((notice) => notice.id);
+    setTokenNotices([]);
+    void fetch("/api/accounts/token-refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+  }
   async function login(e: React.FormEvent) {
     e.preventDefault();
     const r = await fetch("/api/auth/login", {
@@ -457,7 +484,7 @@ export function Dashboard() {
   return (
     <main className="min-h-screen bg-[#f4f6f8] text-[#172033]">
       <header className="border-b border-[#dfe3e8] bg-white">
-        <div className="mx-auto flex max-w-[2400px] items-center justify-between px-5 py-4 sm:px-8 2xl:px-12">
+        <div className="mx-auto flex max-w-[2400px] items-center justify-between px-5 py-4 sm:px-8 2xl:px-12 2xl:py-3">
           <div className="flex items-center gap-3">
             <div className="grid size-9 place-items-center rounded-md bg-[#172033] text-sm font-bold text-white">
               C
@@ -476,7 +503,7 @@ export function Dashboard() {
           </button>
         </div>
       </header>
-      <div className="mx-auto max-w-[2400px] px-5 py-8 sm:px-8 2xl:px-12 2xl:py-8">
+      <div className="mx-auto max-w-[2400px] px-5 py-8 sm:px-8 2xl:px-12 2xl:py-6">
         {emailOpen && (
           <EmailDialog
             recipient={emailRecipient}
@@ -614,7 +641,7 @@ export function Dashboard() {
             </div>
           </div>
         )}
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4 2xl:mb-4">
           <div>
             <h1 className="text-2xl font-bold sm:text-3xl">
               Performances Instagram
@@ -663,7 +690,7 @@ export function Dashboard() {
         </div>
         <form
           onSubmit={load}
-          className="-mx-5 grid grid-cols-2 items-end gap-3 border-y border-[#dfe3e8] bg-white px-5 py-4 sm:mx-0 sm:gap-4 sm:px-5 sm:py-5 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:px-6 [&>*:first-child]:col-span-2 [&>*:last-child]:col-span-2 lg:[&>*:first-child]:col-span-1 lg:[&>*:last-child]:col-span-1"
+          className="-mx-5 grid grid-cols-2 items-end gap-3 border-y border-[#dfe3e8] bg-white px-5 py-4 sm:mx-0 sm:gap-4 sm:px-5 sm:py-5 2xl:py-4 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:px-6 [&>*:first-child]:col-span-2 [&>*:last-child]:col-span-2 lg:[&>*:first-child]:col-span-1 lg:[&>*:last-child]:col-span-1"
         >
           <AccountSelect
             accounts={accounts}
@@ -719,8 +746,8 @@ export function Dashboard() {
         ) : (
           // Wide screens: main column (KPIs + charts) with a right sidebar
           // (AI analysis on top, top contents below). Narrow screens: one column.
-          <div className="mt-6 flex flex-col gap-y-6 sm:gap-y-8 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-rows-[auto_1fr] 2xl:items-start 2xl:gap-x-8 2xl:gap-y-6">
-            <section className="order-2 border-l-[3px] border-[#45a7ee] bg-white px-4 py-4 shadow-[0_2px_8px_rgba(23,32,51,0.04)] sm:px-6 sm:py-5 lg:order-none 2xl:col-start-2 2xl:row-start-1">
+          <div className="mt-6 flex flex-col gap-y-6 sm:gap-y-8 2xl:mt-5 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-rows-[auto_1fr] 2xl:items-start 2xl:gap-x-8 2xl:gap-y-5">
+            <section className="order-2 border-l-[3px] border-[#45a7ee] bg-white px-4 py-4 shadow-[0_2px_8px_rgba(23,32,51,0.04)] sm:px-6 sm:py-5 lg:order-none 2xl:col-start-2 2xl:row-start-1 2xl:py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Sparkles size={19} className="text-[#238bd0]" />
@@ -749,7 +776,7 @@ export function Dashboard() {
                   className="mt-4 w-full resize-y border border-[#dfe3e8] bg-[#fafbfc] p-4 text-base leading-7 outline-none focus:border-[#238bd0]"
                 />
               ) : (
-                <p className="mt-3 text-base leading-7 text-[#687386]">
+                <p className="mt-3 text-base leading-7 text-[#687386] 2xl:mt-2 2xl:text-sm 2xl:leading-6">
                   Générez un commentaire synthétique à partir des données du
                   rapport. Le texte pourra être modifié avant le téléchargement.
                 </p>
@@ -759,7 +786,7 @@ export function Dashboard() {
                 sidebar sets the height and the charts shrink to end level with it. */}
             <div className="order-1 min-w-0 lg:order-none 2xl:col-start-1 2xl:row-span-2 2xl:row-start-1 2xl:flex 2xl:h-0 2xl:min-h-full 2xl:flex-col 2xl:self-stretch">
               <KpiOverview report={report} />
-              <div className="mb-4 mt-8 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <div className="mb-4 mt-8 flex flex-wrap items-baseline gap-x-3 gap-y-1 2xl:mb-3 2xl:mt-6">
                 <h2 className="text-xl font-bold">Historique des performances</h2>
                 <p className="text-sm italic text-[#687386]">
                   Mensuel depuis juillet 2026 · … mois en cours
@@ -788,7 +815,57 @@ export function Dashboard() {
           </div>
         )}
       </div>
+      {tokenNotices.length > 0 && (
+        <TokenRefreshToast
+          notices={tokenNotices}
+          onClose={dismissTokenNotices}
+        />
+      )}
     </main>
+  );
+}
+
+function TokenRefreshToast({
+  notices,
+  onClose,
+}: {
+  notices: TokenRefreshNotice[];
+  onClose: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      className="fixed inset-x-4 bottom-4 z-50 border border-[#cfe8d8] bg-white p-4 shadow-lg sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[320px]"
+    >
+      <div className="flex items-start gap-3">
+        <div className="grid size-8 shrink-0 place-items-center rounded-full bg-[#e7f6ec] text-[#1f8a4c]">
+          <KeyRound size={16} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">
+            {notices.length > 1
+              ? "Tokens Instagram renouvelés"
+              : "Token Instagram renouvelé"}
+          </p>
+          <ul className="mt-1 space-y-1 text-sm text-[#5b6472]">
+            {notices.map((notice) => (
+              <li key={notice.id}>
+                <span className="font-semibold text-[#172033]">
+                  @{notice.username}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <button
+          onClick={onClose}
+          aria-label="Fermer"
+          className="grid size-7 shrink-0 place-items-center text-[#7a8494] hover:text-[#172033]"
+        >
+          <X size={16} />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -1286,7 +1363,7 @@ function TopContentSection({
   const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
   return (
     <section>
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 2xl:mb-3">
         <div className="flex items-center gap-1.5">
           <h2 className="text-xl font-bold">Top contenus</h2>
           <InfoPopover
@@ -1299,25 +1376,27 @@ function TopContentSection({
         </span>
       </div>
       {items.length ? (
-        // Phones and sidebar (2xl): compact cards, thumbnail on the left.
+        // Phones and sidebar (2xl): compact cards, thumbnail on the left. At 2xl the
+        // thumbnail is absolutely positioned so vertical Reel covers fill the card
+        // instead of setting its height.
         <div className="grid gap-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-1 2xl:gap-3">
           {items.map((item, index) => (
             <article
               key={item.id}
-              className="overflow-hidden rounded-[6px] border border-[#dfe3e8] bg-white shadow-[0_3px_12px_rgba(23,32,51,0.06)] max-sm:flex 2xl:flex"
+              className="overflow-hidden rounded-[6px] border border-[#dfe3e8] bg-white shadow-[0_3px_12px_rgba(23,32,51,0.06)] max-sm:flex 2xl:relative 2xl:pl-32"
             >
               {item.imageUrl ? (
                 <img
                   src={item.imageUrl}
                   alt={`Aperçu du contenu ${index + 1}`}
-                  className="aspect-[4/3] w-full bg-[#eef1f4] object-cover max-sm:m-3 max-sm:mr-0 max-sm:aspect-square max-sm:w-20 max-sm:shrink-0 max-sm:self-start max-sm:rounded-[4px] 2xl:aspect-auto 2xl:w-32 2xl:shrink-0"
+                  className="aspect-[4/3] w-full bg-[#eef1f4] object-cover max-sm:m-3 max-sm:mr-0 max-sm:aspect-square max-sm:w-20 max-sm:shrink-0 max-sm:self-start max-sm:rounded-[4px] 2xl:absolute 2xl:inset-y-0 2xl:left-0 2xl:aspect-auto 2xl:h-full 2xl:w-32"
                 />
               ) : (
-                <div className="grid aspect-[4/3] place-items-center bg-[#eef1f4] text-xs text-[#7b8493] max-sm:m-3 max-sm:mr-0 max-sm:aspect-square max-sm:w-20 max-sm:shrink-0 max-sm:self-start max-sm:px-1 max-sm:text-center 2xl:aspect-auto 2xl:w-32 2xl:shrink-0">
+                <div className="grid aspect-[4/3] place-items-center bg-[#eef1f4] text-xs text-[#7b8493] max-sm:m-3 max-sm:mr-0 max-sm:aspect-square max-sm:w-20 max-sm:shrink-0 max-sm:self-start max-sm:px-1 max-sm:text-center 2xl:absolute 2xl:inset-y-0 2xl:left-0 2xl:aspect-auto 2xl:h-full 2xl:w-32">
                   Aperçu indisponible
                 </div>
               )}
-              <div className="min-w-0 flex-1 p-3 sm:p-5 2xl:p-4">
+              <div className="min-w-0 flex-1 p-3 sm:p-5 2xl:p-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-bold uppercase text-[#687386]">
                     #{index + 1} · {item.type}
@@ -1332,13 +1411,13 @@ function TopContentSection({
                     <ExternalLink size={17} />
                   </a>
                 </div>
-                <div className="mt-0.5 text-[11px] text-[#7b8493] sm:mt-2 sm:text-xs">
+                <div className="mt-0.5 text-[11px] text-[#7b8493] sm:mt-2 sm:text-xs 2xl:mt-1">
                   Publié le {date.format(new Date(item.publishedAt))}
                 </div>
-                <p className="mt-1.5 line-clamp-2 text-xs leading-4 text-[#384456] sm:mt-3 sm:min-h-10 sm:text-sm sm:leading-5 2xl:mt-2">
+                <p className="mt-1.5 line-clamp-2 text-xs leading-4 text-[#384456] sm:mt-3 sm:min-h-10 sm:text-sm sm:leading-5 2xl:mt-1.5">
                   {item.caption || "Sans légende"}
                 </p>
-                <div className="mt-2 grid grid-cols-3 gap-2 border-t border-[#e5e9ef] pt-2 sm:mt-5 sm:pt-4 2xl:mt-3 2xl:pt-3">
+                <div className="mt-2 grid grid-cols-3 gap-2 border-t border-[#e5e9ef] pt-2 sm:mt-5 sm:pt-4 2xl:mt-2 2xl:pt-2">
                   <ContentStat
                     icon={<Eye size={15} />}
                     label="Vues"

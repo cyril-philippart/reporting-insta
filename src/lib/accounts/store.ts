@@ -31,6 +31,14 @@ function db() {
     database.exec(
       "ALTER TABLE instagram_accounts ADD COLUMN client_email TEXT",
     );
+  // Token lifecycle: last refresh, expiry announced by Meta, and a pending in-app notice.
+  for (const [name, type] of [
+    ["token_refreshed_at", "TEXT"],
+    ["token_expires_at", "TEXT"],
+    ["token_refresh_notice", "INTEGER NOT NULL DEFAULT 0"],
+  ] as const)
+    if (!columns.some((column) => column.name === name))
+      database.exec(`ALTER TABLE instagram_accounts ADD COLUMN ${name} ${type}`);
   return database;
 }
 function key() {
@@ -84,7 +92,7 @@ export function saveAccount(input: {
   const now = new Date().toISOString();
   db()
     .prepare(
-      `INSERT INTO instagram_accounts (id,instagram_user_id,username,encrypted_token,client_email,active,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?) ON CONFLICT(instagram_user_id) DO UPDATE SET username=excluded.username, encrypted_token=excluded.encrypted_token, client_email=excluded.client_email, active=1, updated_at=excluded.updated_at`,
+      `INSERT INTO instagram_accounts (id,instagram_user_id,username,encrypted_token,client_email,active,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?) ON CONFLICT(instagram_user_id) DO UPDATE SET username=excluded.username, encrypted_token=excluded.encrypted_token, client_email=excluded.client_email, active=1, updated_at=excluded.updated_at, token_refreshed_at=NULL, token_expires_at=NULL, token_refresh_notice=0`,
     )
     .run(
       id,
@@ -114,4 +122,53 @@ export function getAccountToken(id: string) {
 }
 export function deleteAccount(id: string) {
   db().prepare("DELETE FROM instagram_accounts WHERE id=?").run(id);
+}
+
+export type TokenRefreshCandidate = {
+  id: string;
+  username: string;
+  token: string;
+  /** Last time the stored token was obtained: refresh date, or when it was pasted in. */
+  issuedAt: string;
+};
+export function listTokenRefreshCandidates(): TokenRefreshCandidate[] {
+  return (
+    db()
+      .prepare(
+        "SELECT id, username, encrypted_token, COALESCE(token_refreshed_at, updated_at) AS issuedAt FROM instagram_accounts WHERE active=1",
+      )
+      .all() as Array<{ id: string; username: string; encrypted_token: string; issuedAt: string }>
+  ).map((row) => ({
+    id: row.id,
+    username: row.username,
+    token: decrypt(row.encrypted_token),
+    issuedAt: row.issuedAt,
+  }));
+}
+export function recordTokenRefresh(id: string, token: string, expiresAt: string) {
+  const now = new Date().toISOString();
+  db()
+    .prepare(
+      "UPDATE instagram_accounts SET encrypted_token=?, token_refreshed_at=?, token_expires_at=?, token_refresh_notice=1 WHERE id=?",
+    )
+    .run(encrypt(token), now, expiresAt, id);
+}
+export type TokenRefreshNotice = {
+  id: string;
+  username: string;
+  refreshedAt: string;
+  expiresAt: string | null;
+};
+export function listTokenRefreshNotices(): TokenRefreshNotice[] {
+  return db()
+    .prepare(
+      "SELECT id, username, token_refreshed_at AS refreshedAt, token_expires_at AS expiresAt FROM instagram_accounts WHERE token_refresh_notice=1 AND token_refreshed_at IS NOT NULL ORDER BY username",
+    )
+    .all() as TokenRefreshNotice[];
+}
+export function acknowledgeTokenRefreshNotices(ids: string[]) {
+  const statement = db().prepare(
+    "UPDATE instagram_accounts SET token_refresh_notice=0 WHERE id=?",
+  );
+  for (const id of ids) statement.run(id);
 }

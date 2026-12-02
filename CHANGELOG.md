@@ -10,6 +10,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 - Mode de simulation locale pour tester le parcours d’envoi sans expédier d’e-mail.
 - Copie interne invisible envoyée séparément avec un objet dédié.
+- Renouvellement automatique des tokens Instagram (vérification toutes les 12 h, renouvellement dès qu’un token a 7 jours) avec une notification dans l’application.
 
 ### Changed
 
