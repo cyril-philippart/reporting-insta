@@ -5,7 +5,9 @@ describe("périodes", () => {
   it("compte les bornes inclusivement", () => expect(daysInclusive("2026-09-01", "2026-09-07")).toBe(7));
   it("produit chaque journée sans dépendre du fuseau local", () => expect(listDays("2026-09-29", "2026-10-01")).toEqual(["2026-09-29", "2026-09-30", "2026-10-01"]));
   it("calcule la période précédente de même durée", () => expect(previousPeriod("2026-09-08", "2026-09-14")).toEqual({ start: "2026-09-01", end: "2026-09-07" }));
-  it("rejette une comparaison hors rétention", () => expect(() => validateInsightsPeriod("2026-08-01", "2026-09-20", "2026-10-09")).toThrow(/90 jours/));
+  it("accepte une période ancienne et longue", () => expect(validateInsightsPeriod("2026-01-01", "2026-09-30", "2026-12-02").count).toBe(273));
+  it("rejette une période inversée", () => expect(() => validateInsightsPeriod("2026-09-30", "2026-09-01", "2026-12-02")).toThrow(/précéder/));
+  it("rejette une fin dans le futur", () => expect(() => validateInsightsPeriod("2026-11-01", "2026-12-10", "2026-12-02")).toThrow(/futur/));
 });
 
 describe("formatPeriodLabel", () => {

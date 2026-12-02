@@ -69,12 +69,9 @@ export function formatDayMonth(value: string): string {
 }
 
 export function validateInsightsPeriod(start: string, end: string, today = formatDate(new Date())) {
-  const count = daysInclusive(start, end);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) throw new Error("Période invalide.");
+  if (start > end) throw new Error("La date de début doit précéder la date de fin.");
   if (end > today) throw new Error("La période ne peut pas se terminer dans le futur.");
-  if (count > 90) throw new Error("La période ne peut pas dépasser 90 jours.");
-  const previous = previousPeriod(start, end);
-  if (previous.start < addDays(today, -89)) {
-    throw new Error("La période et sa comparaison doivent tenir dans les 90 jours conservés par Meta.");
-  }
-  return { count, previous };
+  // No retention limit: Meta serves account insights well beyond 90 days (checked back to 2025).
+  return { count: daysInclusive(start, end), previous: previousPeriod(start, end) };
 }

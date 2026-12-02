@@ -16,10 +16,14 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - Le formulaire d’envoi par e-mail laisse place à une confirmation visuelle après un envoi réussi.
 - Le message par défaut mentionne le mois du rapport et intègre la signature de l’équipe CYNES.
 - La mention technique du compte et des dates ISO a été retirée du corps de l’e-mail.
+- Suppression de la limite de 90 jours : toute période passée peut être consultée.
+- La carte « Clics sur un lien » devient « Clics sur le lien en bio » pour la distinguer de la métrique de Meta Business Suite.
+- À l’ouverture, le dernier rapport est rechargé depuis Meta au lieu d’être réaffiché tel quel.
 
 ### Fixed
 
 - Mise à niveau de sécurité de Next.js 16.4.0 vers 16.4.5.
+- L’historique mensuel restait figé sur les données d’un mois mis en cache avant sa fin ; juillet n’est plus estimé mais récupéré auprès de Meta.
 
 ## [0.2.0] - 2026-11-04
 

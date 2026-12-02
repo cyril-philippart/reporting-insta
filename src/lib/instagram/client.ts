@@ -1,6 +1,6 @@
 import { addDays, daysInclusive, formatDate, listDays, previousPeriod } from "@/lib/reporting/dates";
 import { readMonthlyHistory, saveMonthlyHistory, type HistoryRow } from "@/lib/history/store";
-import { calculateEvolution, checkConsistency, prorateMonthlyValue } from "@/lib/reporting/statistics";
+import { calculateEvolution, checkConsistency } from "@/lib/reporting/statistics";
 import type { DailyView, InstagramMetric, MetricData, MonthlyMetric, ReportData, TopContent } from "@/lib/reporting/types";
 import { normalizeFollowerAdds, normalizeTotal } from "./normalize";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -106,23 +106,23 @@ function listMonths(startMonth: string, endDate: string) {
 
 async function getMonthlyHistory(accountId: string): Promise<Record<InstagramMetric, MonthlyMetric[]>> {
   const today = formatDate(new Date());
-  const earliestAvailable = addDays(today, -89);
   const cached = readMonthlyHistory(accountId);
-  const completeCachedMonths = new Set(METRIC_NAMES.length
-    ? Array.from(new Set(cached.map((row) => row.month))).filter((month) => cached.filter((row) => row.month === month).length === METRIC_NAMES.length)
-    : []);
+  // Only finished months fetched in full from Meta are final. Months cached while in progress
+  // ("partial") or extrapolated under the former 90-day limit ("estimated") are refetched.
+  const completeCachedMonths = new Set(Array.from(new Set(cached.map((row) => row.month))).filter((month) => {
+    const rows = cached.filter((row) => row.month === month);
+    return rows.length === METRIC_NAMES.length && rows.every((row) => row.status === "meta");
+  }));
   const windows = listMonths(HISTORY_START_MONTH, today).flatMap((month) => {
     const start = `${month}-01`;
     const end = monthEnd(month);
     const current = month === today.slice(0, 7);
     if (!current && completeCachedMonths.has(month)) return [];
-    const queryStart = start < earliestAvailable ? earliestAvailable : start;
     const queryEnd = end > today ? today : end;
-    if (queryStart > queryEnd) return [];
-    const coveredDays = daysInclusive(queryStart, queryEnd);
+    const coveredDays = daysInclusive(start, queryEnd);
     const totalDays = daysInclusive(start, end);
-    const status = month === HISTORY_START_MONTH && queryStart > start ? "estimated" as const : queryEnd < end ? "partial" as const : "meta" as const;
-    return [{ month, queryStart, queryEnd, coveredDays, totalDays, status }];
+    const status = queryEnd < end ? "partial" as const : "meta" as const;
+    return [{ month, queryStart: start, queryEnd, coveredDays, totalDays, status }];
   });
 
   const fetched = await mapLimited(windows, 2, async (window): Promise<HistoryRow[]> => {
@@ -130,7 +130,7 @@ async function getMonthlyHistory(accountId: string): Promise<Record<InstagramMet
     return METRIC_NAMES.map((metric) => ({
       metric,
       month: window.month,
-      value: window.status === "estimated" ? prorateMonthlyValue(totals[metric], window.coveredDays, window.totalDays) : totals[metric],
+      value: totals[metric],
       status: window.status,
       coveredDays: window.coveredDays,
       totalDays: window.totalDays,

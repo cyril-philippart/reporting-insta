@@ -7,7 +7,7 @@ export const METRICS: Record<InstagramMetric, { label: string; dailyLabel: strin
   total_interactions: { label: "Nombre d’interactions", dailyLabel: "Interactions quotidiennes", description: "Le nombre total d’actions effectuées sur votre contenu, notamment les mentions J’aime, commentaires, enregistrements et partages." },
   follows: { label: "Followers en plus", dailyLabel: "Nouveaux followers quotidiens", description: "Le nombre de comptes qui ont commencé à suivre votre compte Instagram pendant la période. Les désabonnements ne sont pas déduits." },
   profile_views: { label: "Visites", dailyLabel: "Visites quotidiennes", description: "Le nombre de fois où votre profil Instagram a été consulté pendant la période sélectionnée." },
-  website_clicks: { label: "Clics sur un lien", dailyLabel: "Clics quotidiens", description: "Le nombre de fois où des personnes ont appuyé sur le lien de site web présent sur votre profil Instagram." },
+  website_clicks: { label: "Clics sur le lien en bio", dailyLabel: "Clics quotidiens", description: "Le nombre de fois où des personnes ont appuyé sur le lien de site web présent dans la bio de votre profil Instagram. Cette métrique diffère de « Clics sur un lien » dans Meta Business Suite, qui compte d’autres liens (stories, contenus)." },
 };
 
 export type DailyView = {

@@ -57,6 +57,44 @@ type ManagedAccount = {
   clientEmail: string | null;
 };
 
+class ReportFetchError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function fetchReport(
+  start: string,
+  end: string,
+  accountId: string,
+): Promise<ReportData> {
+  const response = await fetch(
+    `/api/instagram/insights?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&accountId=${encodeURIComponent(accountId)}`,
+  );
+  const payload = await response.json();
+  if (!response.ok)
+    throw new ReportFetchError(
+      response.status,
+      payload.error ?? "Impossible de récupérer les statistiques.",
+    );
+  return payload as ReportData;
+}
+
+function sameTotals(a: ReportData, b: ReportData) {
+  const totals = (report: ReportData) =>
+    JSON.stringify(
+      Object.entries(report.metrics ?? {}).map(([metric, data]) => [
+        metric,
+        data.total,
+        data.previousTotal,
+      ]),
+    );
+  return totals(a) === totals(b);
+}
+
 export function Dashboard() {
   const today = iso(new Date());
   const [start, setStart] = useState(() =>
@@ -87,6 +125,8 @@ export function Dashboard() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [accountLoading, setAccountLoading] = useState(false);
   const [adminError, setAdminError] = useState("");
+  // Last report saved in the browser: its period and account are restored, but its
+  // figures are never shown as-is — the report is refetched from Meta on page load.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
@@ -102,11 +142,28 @@ export function Dashboard() {
           !saved.report.period?.end
         )
           return;
-        setReport(saved.report);
-        setAnalysis(saved.analysis ?? "");
-        setStart(saved.report.period.start);
-        setEnd(saved.report.period.end);
-        setAccountId(saved.report.account.id);
+        const previous = saved.report;
+        const previousAnalysis = saved.analysis ?? "";
+        setStart(previous.period.start);
+        setEnd(previous.period.end);
+        setAccountId(previous.account.id);
+        setLoading(true);
+        fetchReport(previous.period.start, previous.period.end, previous.account.id)
+          .then((fresh) => {
+            setReport(fresh);
+            // The AI analysis describes the old figures: keep it only if they did not change.
+            setAnalysis(sameTotals(fresh, previous) ? previousAnalysis : "");
+          })
+          .catch((reason) => {
+            // Not logged in: the login screen takes over, nothing to show.
+            if (reason instanceof ReportFetchError && reason.status === 401) return;
+            setReport(previous);
+            setAnalysis(previousAnalysis);
+            setError(
+              "Les statistiques n’ont pas pu être actualisées : le dernier rapport enregistré est affiché. Cliquez sur « Récupérer les statistiques » pour réessayer.",
+            );
+          })
+          .finally(() => setLoading(false));
       } catch {
         localStorage.removeItem("cynes-reporting:last-report");
       }
@@ -201,15 +258,7 @@ export function Dashboard() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(
-        `/api/instagram/insights?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&accountId=${encodeURIComponent(accountId)}`,
-      );
-      const payload = await response.json();
-      if (!response.ok)
-        throw new Error(
-          payload.error ?? "Impossible de récupérer les statistiques.",
-        );
-      setReport(payload);
+      setReport(await fetchReport(start, end, accountId));
       setAnalysis("");
     } catch (reason) {
       setError(
