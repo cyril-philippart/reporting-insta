@@ -34,6 +34,11 @@ export type ReportData = {
   metrics: Record<InstagramMetric, MetricData>;
   history: Record<InstagramMetric, MonthlyMetric[]>;
   topContent: TopContent[];
+  /**
+   * Posts published (stories excluded) during the period and the previous one, with the sum of
+   * their lifetime interactions. Absent from reports saved before it existed.
+   */
+  postStats?: Record<"current" | "previous", { posts: number; interactions: number }>;
 };
 
 export type MonthlyMetric = {

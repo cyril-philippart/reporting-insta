@@ -169,9 +169,9 @@ async function listMediaForPeriod(start: string, end: string): Promise<MediaItem
   return collected;
 }
 
-async function getTopContent(start: string, end: string): Promise<TopContent[]> {
-  const media = await listMediaForPeriod(start, end);
-  const enriched = await mapLimited(media, 3, async (item): Promise<TopContent> => {
+/** Every listed post with its lifetime insights (views, reach, interactions). */
+async function enrichMedia(media: MediaItem[]): Promise<TopContent[]> {
+  return mapLimited(media, 3, async (item): Promise<TopContent> => {
     let insights: Record<string, number | null> = { views: null, reach: null, total_interactions: null };
     try {
       const payload = await graphRequest<{ data?: Array<{ name?: string; values?: Array<{ value?: unknown }> }> }>(`/${item.id}/insights`, { metric: "views,reach,total_interactions" });
@@ -185,17 +185,31 @@ async function getTopContent(start: string, end: string): Promise<TopContent[]> 
     const type = item.media_product_type === "REELS" ? "Reel" : item.media_type === "CAROUSEL_ALBUM" ? "Carrousel" : "Publication";
     return { id: item.id, caption: item.caption ?? null, type, publishedAt: item.timestamp, imageUrl: item.thumbnail_url ?? item.media_url ?? null, permalink: item.permalink, views: insights.views, reach: insights.reach, interactions: insights.total_interactions };
   });
+}
+
+function topContent(enriched: TopContent[]): TopContent[] {
   return enriched.filter((item) => item.views !== null).sort((a, b) => (b.views ?? -1) - (a.views ?? -1)).slice(0, 3);
 }
 
 async function buildInstagramReport(start: string, end: string): Promise<ReportData> {
   const previous = previousPeriod(start, end);
-  const [account, totals, previousTotals, topContent] = await Promise.all([
+  // One listing covers both periods: posts of the period feed the top content, and the
+  // posts of both periods feed the per-post engagement rate.
+  const [account, totals, previousTotals, media] = await Promise.all([
     graphRequest<{ id: string; username: string; followers_count?: number }>("/me", { fields: "id,username,followers_count" }).then((account) => ({ ...account, followersCount: typeof account.followers_count === "number" ? account.followers_count : null })),
     getTotals(start, end),
     getTotals(previous.start, previous.end),
-    getTopContent(start, end),
+    listMediaForPeriod(previous.start, end),
   ]);
+  const enriched = await enrichMedia(media);
+  const current = enriched.filter((item) => item.publishedAt.slice(0, 10) >= start);
+  const previousPosts = enriched.filter((item) => item.publishedAt.slice(0, 10) < start);
+  // Per-post engagement only counts posts whose interactions Meta returned.
+  const stats = (items: TopContent[]) => {
+    const measured = items.filter((item) => item.interactions !== null);
+    return { posts: measured.length, interactions: measured.reduce((sum, item) => sum + (item.interactions ?? 0), 0) };
+  };
+  const postStats = { current: stats(current), previous: stats(previousPosts) };
   const [dailyTotals, storedHistory] = await Promise.all([
     mapLimited(listDays(start, end), 3, async (date) => ({ date, totals: await getTotals(date, date) })),
     getMonthlyHistory(account.id),
@@ -224,7 +238,8 @@ async function buildInstagramReport(start: string, end: string): Promise<ReportD
     previousPeriod: previous,
     metrics,
     history,
-    topContent,
+    topContent: topContent(current),
+    postStats,
   };
 }
 

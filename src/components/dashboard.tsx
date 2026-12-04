@@ -37,6 +37,12 @@ import {
   type TopContent,
 } from "@/lib/reporting/types";
 import { formatDayMonth, formatPeriodLabel, formatPeriodShort } from "@/lib/reporting/dates";
+import {
+  ENGAGEMENT_DESCRIPTION,
+  formatPercent,
+  formatPoints,
+  getEngagement,
+} from "@/lib/reporting/statistics";
 import { ViewsChart } from "./views-chart";
 
 const number = new Intl.NumberFormat("fr-FR");
@@ -64,6 +70,15 @@ type ManagedAccount = {
   clientEmail: string | null;
 };
 
+const UNAUTHORIZED_EVENT = "cynes-reporting:unauthorized";
+
+/** fetch for the app's API: an expired session (401) sends the user back to the login screen. */
+async function apiFetch(input: string, init?: RequestInit) {
+  const response = await fetch(input, init);
+  if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  return response;
+}
+
 class ReportFetchError extends Error {
   constructor(
     public readonly status: number,
@@ -78,7 +93,7 @@ async function fetchReport(
   end: string,
   accountId: string,
 ): Promise<ReportData> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/instagram/insights?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&accountId=${encodeURIComponent(accountId)}`,
   );
   const payload = await response.json();
@@ -196,7 +211,7 @@ export function Dashboard() {
     [pdfPreviewUrl],
   );
   async function refreshAccounts() {
-    const r = await fetch("/api/accounts");
+    const r = await apiFetch("/api/accounts");
     if (r.status === 401) {
       setAuthenticated(false);
       return;
@@ -207,7 +222,7 @@ export function Dashboard() {
     setAuthenticated(true);
   }
   useEffect(() => {
-    fetch("/api/accounts")
+    apiFetch("/api/accounts")
       .then(async (r) => ({ status: r.status, data: await r.json() }))
       .then(({ status, data }) => {
         if (status === 401) {
@@ -222,7 +237,7 @@ export function Dashboard() {
   // Tokens renewed in the background since the last visit (see lib/instagram/token-refresh).
   useEffect(() => {
     if (!authenticated) return;
-    fetch("/api/accounts/token-refresh")
+    apiFetch("/api/accounts/token-refresh")
       .then((r) => (r.ok ? r.json() : []))
       .then((data: TokenRefreshNotice[]) => setTokenNotices(data))
       .catch(() => {
@@ -232,12 +247,18 @@ export function Dashboard() {
   function dismissTokenNotices() {
     const ids = tokenNotices.map((notice) => notice.id);
     setTokenNotices([]);
-    void fetch("/api/accounts/token-refresh", {
+    void apiFetch("/api/accounts/token-refresh", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ids }),
     });
   }
+  // Session cookie expired mid-use: show the login screen instead of a bare "Votre session a expiré : reconnectez-vous.".
+  useEffect(() => {
+    const onUnauthorized = () => setAuthenticated(false);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
   async function login(e: React.FormEvent) {
     e.preventDefault();
     const r = await fetch("/api/auth/login", {
@@ -245,14 +266,16 @@ export function Dashboard() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password }),
     });
-    if (r.ok) await refreshAccounts();
-    else setError("Mot de passe incorrect.");
+    if (r.ok) {
+      setError("");
+      await refreshAccounts();
+    } else setError("Mot de passe incorrect.");
   }
   async function addAccount(e: React.FormEvent) {
     e.preventDefault();
     setAdminError("");
     setAccountLoading(true);
-    const r = await fetch("/api/accounts", {
+    const r = await apiFetch("/api/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token, email: accountEmail }),
@@ -269,7 +292,7 @@ export function Dashboard() {
     setAccountLoading(false);
   }
   async function updateAccountEmail(id: string, email: string) {
-    const r = await fetch("/api/accounts", {
+    const r = await apiFetch("/api/accounts", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, email }),
@@ -303,7 +326,7 @@ export function Dashboard() {
     setAnalysisLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/report/analysis", {
+      const response = await apiFetch("/api/report/analysis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(report),
@@ -328,7 +351,7 @@ export function Dashboard() {
   async function createPdfBlob() {
     if (!report) throw new Error("Aucun rapport chargé.");
     const reportAnalysis = analysis || (await generateAnalysis());
-    const response = await fetch("/api/report/pdf", {
+    const response = await apiFetch("/api/report/pdf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ report, analysis: reportAnalysis }),
@@ -406,7 +429,7 @@ export function Dashboard() {
     setError("");
     try {
       const reportAnalysis = analysis || (await generateAnalysis());
-      const response = await fetch("/api/report/email", {
+      const response = await apiFetch("/api/report/email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -563,7 +586,7 @@ export function Dashboard() {
                         onEmailChange={updateAccountEmail}
                         onDelete={async () => {
                           if (!confirm(`Supprimer @${a.username} ?`)) return;
-                          await fetch("/api/accounts", {
+                          await apiFetch("/api/accounts", {
                             method: "DELETE",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({ id: a.id }),
@@ -782,9 +805,9 @@ export function Dashboard() {
                 </p>
               )}
             </section>
-            {/* 2xl: h-0 + min-h-full keeps this column out of the row sizing, so the
-                sidebar sets the height and the charts shrink to end level with it. */}
-            <div className="order-1 min-w-0 lg:order-none 2xl:col-start-1 2xl:row-span-2 2xl:row-start-1 2xl:flex 2xl:h-0 2xl:min-h-full 2xl:flex-col 2xl:self-stretch">
+            {/* 2xl: the row is as tall as the taller column. Charts stretch to end level
+                with the sidebar, but never shrink below their minimum height (no overflow). */}
+            <div className="order-1 min-w-0 lg:order-none 2xl:col-start-1 2xl:row-span-2 2xl:row-start-1 2xl:flex 2xl:flex-col 2xl:self-stretch">
               <KpiOverview report={report} />
               <div className="mb-4 mt-8 flex flex-wrap items-baseline gap-x-3 gap-y-1 2xl:mb-3 2xl:mt-6">
                 <h2 className="text-xl font-bold">Historique des performances</h2>
@@ -806,7 +829,7 @@ export function Dashboard() {
                 )}
               </section>
             </div>
-            <div className="order-3 lg:order-none 2xl:col-start-2 2xl:row-start-2">
+            <div className="order-3 lg:order-none 2xl:col-start-2 2xl:row-start-2 2xl:self-stretch">
               <TopContentSection
                 items={report.topContent ?? []}
                 period={report.period}
@@ -1193,29 +1216,60 @@ function KpiOverview({ report }: { report: ReportData }) {
   const followersCount = report.account?.followersCount;
   const hasFollowersCount =
     typeof followersCount === "number" && Number.isFinite(followersCount);
+  const engagement = getEngagement(report);
   return (
     <section>
       <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="text-xl font-bold">Vue d’ensemble</h2>
         <p className="text-sm italic text-[#687386]">{periodLabel}</p>
       </div>
-      <div className="grid gap-2 sm:gap-3 lg:grid-cols-[minmax(220px,1fr)_3fr] 2xl:grid-cols-7">
-        <article className="flex flex-row flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-[6px] border border-[#dfe3e8] bg-white p-3 shadow-[0_2px_8px_rgba(23,32,51,0.05)] sm:min-h-32 sm:flex-col sm:flex-nowrap sm:items-stretch sm:p-4 lg:min-h-0 2xl:min-h-28">
-          <div className="flex items-center gap-1.5 text-sm font-medium text-[#687386]">
+      <div className="grid gap-2 sm:gap-3 lg:grid-cols-[minmax(220px,1fr)_3fr] 2xl:grid-cols-8">
+        {/* Followers and engagement rate: side by side on phones, stacked next to the
+            metric grid on laptops, and part of the single 8-column row from 2xl. */}
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-1 2xl:contents">
+        <article className="flex flex-col gap-0.5 rounded-[6px] border border-[#172033] bg-[#172033] p-2.5 text-white shadow-[0_2px_8px_rgba(23,32,51,0.12)] sm:min-h-32 sm:p-4 lg:min-h-0 2xl:min-h-28">
+          <div className="flex items-center gap-1.5 truncate text-xs font-medium text-white/75 sm:text-sm [&_button]:text-white/75">
             Followers au total
             <InfoPopover
               label="Followers au total"
               description="Le nombre total de comptes qui suivent actuellement votre compte Instagram. Cette valeur est une photographie au moment de la récupération."
             />
           </div>
-          <div className="text-2xl font-bold sm:my-3 sm:text-3xl 2xl:my-2 2xl:text-2xl">
+          <div className="mt-1 text-lg font-bold sm:my-3 sm:text-3xl lg:my-2 lg:text-2xl">
             {hasFollowersCount ? number.format(followersCount) : "Indisponible"}
           </div>
-          <div className="w-full text-xs italic text-[#7b8493] sm:w-auto">
+          <div className="truncate text-[11px] italic text-white/60 sm:mt-auto sm:text-xs">
             Total au {formatDayMonth(report.period.end)}
           </div>
         </article>
-        {/* From 2xl the six metric cards join the follower card on a single 7-column row. */}
+        <article className="flex flex-col gap-0.5 rounded-[6px] border border-[#d6dce6] bg-[#edf0f5] p-2.5 shadow-[0_2px_8px_rgba(23,32,51,0.05)] sm:min-h-32 sm:p-4 lg:min-h-0 2xl:min-h-28">
+          <div className="flex items-center gap-1.5 truncate text-xs font-medium text-[#56627a] sm:text-sm">
+            Taux d’engagement
+            <InfoPopover
+              label="Taux d’engagement"
+              description={ENGAGEMENT_DESCRIPTION}
+            />
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 sm:my-3 lg:my-2">
+            <div className="text-lg font-bold sm:text-3xl lg:text-2xl">
+              {engagement.rate === null ? "—" : formatPercent(engagement.rate)}
+            </div>
+            {engagement.delta !== null && (
+              <div
+                className={`flex items-center gap-0.5 text-[11px] font-bold sm:text-xs ${engagement.delta >= 0 ? "text-[#178153]" : "text-[#c03c44]"}`}
+              >
+                {engagement.delta >= 0 ? (
+                  <ArrowUpRight size={14} />
+                ) : (
+                  <ArrowDownRight size={14} />
+                )}
+                {formatPoints(engagement.delta)}
+              </div>
+            )}
+          </div>
+        </article>
+        </div>
+        {/* From 2xl the six metric cards join the two cards above on a single 8-column row. */}
         <div className="grid grid-cols-3 gap-2 sm:gap-3 2xl:contents">
           {METRIC_ORDER.map((metric) => {
             const data = report.metrics[metric];
@@ -1362,7 +1416,8 @@ function TopContentSection({
 }) {
   const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
   return (
-    <section>
+    // 2xl: fills the sidebar row so the last card ends level with the charts.
+    <section className="2xl:flex 2xl:h-full 2xl:flex-col">
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 2xl:mb-3">
         <div className="flex items-center gap-1.5">
           <h2 className="text-xl font-bold">Top contenus</h2>
@@ -1379,7 +1434,7 @@ function TopContentSection({
         // Phones and sidebar (2xl): compact cards, thumbnail on the left. At 2xl the
         // thumbnail is absolutely positioned so vertical Reel covers fill the card
         // instead of setting its height.
-        <div className="grid gap-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-1 2xl:gap-3">
+        <div className="grid gap-2 sm:gap-4 lg:grid-cols-3 2xl:flex-1 2xl:auto-rows-fr 2xl:grid-cols-1 2xl:gap-3">
           {items.map((item, index) => (
             <article
               key={item.id}

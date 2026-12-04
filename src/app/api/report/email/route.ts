@@ -40,7 +40,7 @@ function defaultEmailMessage(periodEnd: string) {
 }
 
 export async function POST(request: Request) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Non autorisé." }, { status: 401 });
+  if (!await isAuthenticated()) return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   try {
     const payload = await request.json() as Record<string, unknown>;
     const report = payload.report;

@@ -10,12 +10,12 @@ import { verifyInstagramToken } from "@/lib/instagram/client";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function GET() {
   if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Non autorisé." }, { status: 401 });
+    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   return NextResponse.json(listAccounts());
 }
 export async function POST(request: Request) {
   if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Non autorisé." }, { status: 401 });
+    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   try {
     const { token, email } = await request.json();
     const value = String(token ?? "").trim();
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
 }
 export async function PATCH(request: Request) {
   if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Non autorisé." }, { status: 401 });
+    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   const { id, email } = await request.json();
   const clientEmail = String(email ?? "")
     .trim()
@@ -63,7 +63,7 @@ export async function PATCH(request: Request) {
 }
 export async function DELETE(request: Request) {
   if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Non autorisé." }, { status: 401 });
+    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   const { id } = await request.json();
   deleteAccount(String(id));
   return NextResponse.json({ ok: true });

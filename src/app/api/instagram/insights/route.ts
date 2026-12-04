@@ -4,7 +4,7 @@ import { validateInsightsPeriod } from "@/lib/reporting/dates";
 import { isAuthenticated } from "@/lib/auth/session";
 
 export async function GET(request: NextRequest) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Non autorisé." }, { status: 401 });
+  if (!await isAuthenticated()) return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   try {
     const start = request.nextUrl.searchParams.get("start") ?? "";
     const end = request.nextUrl.searchParams.get("end") ?? "";

@@ -3,7 +3,7 @@ import { generateReportPdf, isReportData } from "@/lib/pdf/generate";
 import { isAuthenticated } from "@/lib/auth/session";
 
 export async function POST(request: Request) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Non autorisé." }, { status: 401 });
+  if (!await isAuthenticated()) return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   try {
     const payload: unknown = await request.json();
     const data = payload && typeof payload === "object" && "report" in payload ? (payload as { report: unknown }).report : payload;

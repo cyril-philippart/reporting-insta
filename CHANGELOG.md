@@ -10,6 +10,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 - Mode de simulation locale pour tester le parcours d’envoi sans expédier d’e-mail.
 - Copie interne invisible envoyée séparément avec un objet dédié.
+- Taux d’engagement par post ((Interactions des posts publiés sur la période ÷ Nombre de ces posts ÷ Followers au total) × 100, hors stories) dans la vue d’ensemble, le PDF et les données de l’analyse IA, comparé à la période précédente en points.
 - Renouvellement automatique des tokens Instagram (vérification toutes les 12 h, renouvellement dès qu’un token a 7 jours) avec une notification dans l’application.
 
 ### Changed
@@ -21,11 +22,15 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - La carte « Clics sur un lien » devient « Clics sur le lien en bio » pour la distinguer de la métrique de Meta Business Suite.
 - À l’ouverture, le dernier rapport est rechargé depuis Meta au lieu d’être réaffiché tel quel.
 - Grand écran : interface pleine largeur, indicateurs sur une ligne, graphiques sur trois colonnes et colonne latérale pour l’analyse et le top contenus.
+- Mobile, portable et grand écran : cartes « Followers au total » (bleu nuit) et « Taux d’engagement » (teinte claire) mises en avant, à l’écran comme dans le PDF.
+- PDF : définitions simplifiées pour les clients (taux d’engagement sans formule, clics sur le lien reformulés, explication des followers retirée).
 - Mobile : actions sur une ligne, indicateurs par trois avec libellés courts, graphiques en accordéon compact et top contenus resserré.
 
 ### Fixed
 
 - Mise à niveau de sécurité de Next.js 16.4.0 vers 16.4.5.
+- Une session expirée ramène à l’écran de connexion au lieu d’afficher « Non autorisé. ».
+- Grand écran : les graphiques ne débordent plus de leur carte et s’alignent avec le bas du top contenus.
 - L’historique mensuel restait figé sur les données d’un mois mis en cache avant sa fin ; juillet n’est plus estimé mais récupéré auprès de Meta.
 
 ## [0.2.0] - 2026-11-04

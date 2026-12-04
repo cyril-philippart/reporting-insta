@@ -1,4 +1,5 @@
 import type { ReportData } from "@/lib/reporting/types";
+import { getEngagement } from "@/lib/reporting/statistics";
 
 type OpenAIResponse = { output?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
 
@@ -9,6 +10,8 @@ export async function generateReportAnalysis(report: ReportData): Promise<string
     account: report.account.username,
     period: report.period,
     metrics: Object.fromEntries(Object.entries(report.metrics).map(([key, value]) => [key, { total: value.total, previousTotal: value.previousTotal, evolution: value.evolution }])),
+    // (interactions of the period's posts ÷ posts ÷ followers) × 100; change in points, on today's follower count.
+    engagementRate: getEngagement(report),
     topContent: report.topContent.map((item) => ({ type: item.type, views: item.views, reach: item.reach, interactions: item.interactions })),
   };
   const response = await fetch("https://api.openai.com/v1/responses", {
