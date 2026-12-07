@@ -3,4 +3,6 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { scheduleTokenRefresh } = await import("@/lib/instagram/token-refresh");
   scheduleTokenRefresh();
+  const { scheduleMonthlyPreparation } = await import("@/lib/campaigns/schedule");
+  scheduleMonthlyPreparation();
 }

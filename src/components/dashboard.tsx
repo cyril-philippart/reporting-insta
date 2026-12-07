@@ -2,8 +2,10 @@
 /* eslint-disable @next/next/no-img-element -- Meta returns short-lived CDN URLs that cannot use stable Next image hosts. */
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowDownRight,
+  ArrowRight,
   ArrowUpRight,
   CalendarDays,
   Camera,
@@ -44,6 +46,9 @@ import {
   getEngagement,
 } from "@/lib/reporting/statistics";
 import { ViewsChart } from "./views-chart";
+import { apiFetch, UNAUTHORIZED_EVENT } from "./api-fetch";
+import { AppHeader } from "./app-header";
+import { PdfPreviewDialog } from "./pdf-preview-dialog";
 
 const number = new Intl.NumberFormat("fr-FR");
 const iso = (date: Date) => date.toISOString().slice(0, 10);
@@ -64,20 +69,21 @@ type TokenRefreshNotice = {
   expiresAt: string | null;
 };
 
+type CampaignSummary = {
+  month: string;
+  period: { start: string; end: string };
+  items: Array<{ status: string; issue: string | null; recipient: string | null; analysis: string }>;
+};
+
+type PendingReports = { month: string; label: string; ready: number; toCheck: number; errors: number; total: number };
+
+const REPORTS_POPUP_KEY = "cynes-reporting:reports-popup-later";
+
 type ManagedAccount = {
   id: string;
   username: string;
   clientEmail: string | null;
 };
-
-const UNAUTHORIZED_EVENT = "cynes-reporting:unauthorized";
-
-/** fetch for the app's API: an expired session (401) sends the user back to the login screen. */
-async function apiFetch(input: string, init?: RequestInit) {
-  const response = await fetch(input, init);
-  if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-  return response;
-}
 
 class ReportFetchError extends Error {
   constructor(
@@ -103,18 +109,6 @@ async function fetchReport(
       payload.error ?? "Impossible de récupérer les statistiques.",
     );
   return payload as ReportData;
-}
-
-function sameTotals(a: ReportData, b: ReportData) {
-  const totals = (report: ReportData) =>
-    JSON.stringify(
-      Object.entries(report.metrics ?? {}).map(([metric, data]) => [
-        metric,
-        data.total,
-        data.previousTotal,
-      ]),
-    );
-  return totals(a) === totals(b);
 }
 
 export function Dashboard() {
@@ -148,62 +142,7 @@ export function Dashboard() {
   const [accountLoading, setAccountLoading] = useState(false);
   const [adminError, setAdminError] = useState("");
   const [tokenNotices, setTokenNotices] = useState<TokenRefreshNotice[]>([]);
-  // Last report saved in the browser: its period and account are restored, but its
-  // figures are never shown as-is — the report is refetched from Meta on page load.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const cached = localStorage.getItem("cynes-reporting:last-report");
-        if (!cached) return;
-        const saved = JSON.parse(cached) as {
-          report?: ReportData;
-          analysis?: string;
-        };
-        if (
-          !saved.report?.account?.id ||
-          !saved.report.period?.start ||
-          !saved.report.period?.end
-        )
-          return;
-        const previous = saved.report;
-        const previousAnalysis = saved.analysis ?? "";
-        setStart(previous.period.start);
-        setEnd(previous.period.end);
-        setAccountId(previous.account.id);
-        setLoading(true);
-        fetchReport(previous.period.start, previous.period.end, previous.account.id)
-          .then((fresh) => {
-            setReport(fresh);
-            // The AI analysis describes the old figures: keep it only if they did not change.
-            setAnalysis(sameTotals(fresh, previous) ? previousAnalysis : "");
-          })
-          .catch((reason) => {
-            // Not logged in: the login screen takes over, nothing to show.
-            if (reason instanceof ReportFetchError && reason.status === 401) return;
-            setReport(previous);
-            setAnalysis(previousAnalysis);
-            setError(
-              "Les statistiques n’ont pas pu être actualisées : le dernier rapport enregistré est affiché. Cliquez sur « Récupérer les statistiques » pour réessayer.",
-            );
-          })
-          .finally(() => setLoading(false));
-      } catch {
-        localStorage.removeItem("cynes-reporting:last-report");
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-  useEffect(() => {
-    if (!report) return;
-    try {
-      localStorage.setItem(
-        "cynes-reporting:last-report",
-        JSON.stringify({ report, analysis }),
-      );
-    } catch {
-      /* The report still works without browser persistence. */
-    }
-  }, [report, analysis]);
+  const [pendingReports, setPendingReports] = useState<PendingReports | null>(null);
   useEffect(
     () => () => {
       if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
@@ -218,7 +157,8 @@ export function Dashboard() {
     }
     const data = await r.json();
     setAccounts(data);
-    setAccountId((current) => current || data[0]?.id || "");
+    // No account is preselected: nothing is fetched until the user picks one.
+    setAccountId((current) => (data.some((account: ManagedAccount) => account.id === current) ? current : ""));
     setAuthenticated(true);
   }
   useEffect(() => {
@@ -230,7 +170,7 @@ export function Dashboard() {
           return;
         }
         setAccounts(data);
-        setAccountId((current) => current || data[0]?.id || "");
+        setAccountId((current) => (data.some((account: ManagedAccount) => account.id === current) ? current : ""));
         setAuthenticated(true);
       });
   }, []);
@@ -242,6 +182,36 @@ export function Dashboard() {
       .then((data: TokenRefreshNotice[]) => setTokenNotices(data))
       .catch(() => {
         /* The notice is informative only. */
+      });
+  }, [authenticated]);
+  // Monthly reports prepared (on the 2nd, or by hand) but not all sent yet: point to the sending page.
+  useEffect(() => {
+    if (!authenticated) return;
+    apiFetch("/api/campaigns")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: CampaignSummary | null) => {
+        if (!data) return;
+        const pending = data.items.filter((item) => item.status !== "sent");
+        if (!pending.length) return;
+        // "Later" hides it until the next browser session, for this month only.
+        try {
+          if (sessionStorage.getItem(`${REPORTS_POPUP_KEY}:${data.month}`)) return;
+        } catch {
+          /* Storage unavailable: show it. */
+        }
+        const ready = (item: CampaignSummary["items"][number]) =>
+          item.status === "ready" && !item.issue && Boolean(item.recipient) && Boolean(item.analysis.trim());
+        setPendingReports({
+          month: data.month,
+          label: formatPeriodLabel(data.period.start, data.period.end),
+          ready: pending.filter(ready).length,
+          toCheck: pending.filter((item) => item.status === "ready" && !ready(item)).length,
+          errors: pending.filter((item) => item.status === "error").length,
+          total: pending.length,
+        });
+      })
+      .catch(() => {
+        /* The banner is informative only. */
       });
   }, [authenticated]);
   function dismissTokenNotices() {
@@ -506,26 +476,18 @@ export function Dashboard() {
   if (authenticated === null) return <Status>Chargement…</Status>;
   return (
     <main className="min-h-screen bg-[#f4f6f8] text-[#172033]">
-      <header className="border-b border-[#dfe3e8] bg-white">
-        <div className="mx-auto flex max-w-[2400px] items-center justify-between px-5 py-4 sm:px-8 2xl:px-12 2xl:py-3">
-          <div className="flex items-center gap-3">
-            <div className="grid size-9 place-items-center rounded-md bg-[#172033] text-sm font-bold text-white">
-              C
-            </div>
-            <span className="text-lg font-bold">CYNES Reporting</span>
-          </div>
-          <button
-            onClick={() => {
-              setAdminOpen(true);
-              setAdminError("");
-            }}
-            className="flex h-9 items-center gap-2 border border-[#cfd5dd] bg-white px-3 text-sm font-semibold hover:bg-[#f5f7f9]"
-          >
-            <Settings size={16} />{" "}
-            <span className="hidden sm:inline">Gérer les comptes</span>
-          </button>
-        </div>
-      </header>
+      <AppHeader active="/">
+        <button
+          onClick={() => {
+            setAdminOpen(true);
+            setAdminError("");
+          }}
+          className="flex h-9 shrink-0 items-center gap-2 border border-[#cfd5dd] bg-white px-3 text-sm font-semibold hover:bg-[#f5f7f9]"
+        >
+          <Settings size={16} />{" "}
+          <span className="hidden sm:inline">Gérer les comptes</span>
+        </button>
+      </AppHeader>
       <div className="mx-auto max-w-[2400px] px-5 py-8 sm:px-8 2xl:px-12 2xl:py-6">
         {emailOpen && (
           <EmailDialog
@@ -760,10 +722,11 @@ export function Dashboard() {
             <div className="mx-auto mb-4 grid size-12 place-items-center rounded-full bg-[#eef5fa] text-[#238bd0]">
               <Camera size={22} />
             </div>
-            <b>Aucun rapport chargé</b>
+            <b>{accountId ? "Aucun rapport chargé" : "Veuillez sélectionner votre compte"}</b>
             <p className="mt-1">
-              Sélectionnez une période pour consulter les données réelles de
-              Meta.
+              {accountId
+                ? "Choisissez une période puis cliquez sur « Récupérer les statistiques »."
+                : "Choisissez le compte Instagram à analyser, puis la période."}
             </p>
           </Status>
         ) : (
@@ -838,6 +801,19 @@ export function Dashboard() {
           </div>
         )}
       </div>
+      {pendingReports && (
+        <ReportsReadyDialog
+          reports={pendingReports}
+          onLater={() => {
+            try {
+              sessionStorage.setItem(`${REPORTS_POPUP_KEY}:${pendingReports.month}`, "1");
+            } catch {
+              /* Storage unavailable: it will show again next time. */
+            }
+            setPendingReports(null);
+          }}
+        />
+      )}
       {tokenNotices.length > 0 && (
         <TokenRefreshToast
           notices={tokenNotices}
@@ -845,6 +821,78 @@ export function Dashboard() {
         />
       )}
     </main>
+  );
+}
+
+function ReportsReadyDialog({ reports, onLater }: { reports: PendingReports; onLater: () => void }) {
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onLater();
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [onLater]);
+  const month = reports.label.toLowerCase();
+  const stats = [
+    { value: reports.ready, label: reports.ready > 1 ? "Prêts" : "Prêt", color: "#178153" },
+    { value: reports.toCheck, label: "À vérifier", color: "#b26a00" },
+    { value: reports.errors, label: reports.errors > 1 ? "Erreurs" : "Erreur", color: "#a82c35" },
+  ];
+  return (
+    // Closed only with the cross, "Later" or Escape: a click beside it does nothing.
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#172033]/45 p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="reports-ready-title" className="relative w-full max-w-md overflow-hidden rounded-[8px] bg-white shadow-2xl">
+        <div className="h-1 bg-[#45a7ee]" />
+        <button
+          type="button"
+          onClick={onLater}
+          aria-label="Fermer"
+          className="absolute right-3 top-4 grid size-9 place-items-center text-[#687386] hover:bg-[#f1f3f5] hover:text-[#172033]"
+        >
+          <X size={19} />
+        </button>
+        <div className="p-6 sm:p-7">
+          <div className="grid size-12 place-items-center rounded-full bg-[#eef5fa] text-[#238bd0]">
+            <Send size={22} />
+          </div>
+          <h2 id="reports-ready-title" className="mt-4 text-xl font-bold">
+            {reports.total > 1 ? `Vos ${reports.total} rapports` : "Votre rapport"} de {month}{" "}
+            {reports.total > 1 ? "sont prêts" : "est prêt"}
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-[#5b6472]">
+            {reports.total > 1 ? "Relisez-les puis envoyez-les" : "Relisez-le puis envoyez-le"} à vos clients. Rien n’est
+            parti sans votre validation.
+          </p>
+          <div className="mt-5 grid grid-cols-3 gap-2">
+            {stats.map((stat) => (
+              <div key={stat.label} className="rounded-[6px] border border-[#e5e9ef] bg-[#fafbfc] px-2 py-3 text-center">
+                <div className="text-2xl font-bold" style={{ color: stat.value ? stat.color : "#a3abb8" }}>
+                  {stat.value}
+                </div>
+                <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#687386]">{stat.label}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={onLater}
+              className="h-11 px-4 text-sm font-semibold text-[#536074] hover:bg-[#f1f3f5]"
+            >
+              Plus tard
+            </button>
+            <Link
+              href="/envois"
+              autoFocus
+              className="flex h-11 items-center justify-center gap-2 bg-[#172033] px-5 text-sm font-semibold text-white hover:bg-[#273550]"
+            >
+              Voir les rapports
+              <ArrowRight size={16} />
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -888,47 +936,6 @@ function TokenRefreshToast({
           <X size={16} />
         </button>
       </div>
-    </div>
-  );
-}
-
-function PdfPreviewDialog({
-  url,
-  onClose,
-}: {
-  url: string;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-[#172033]/85 p-3 sm:p-6">
-      <div className="mx-auto flex w-full max-w-[1100px] items-center justify-between bg-white px-4 py-3">
-        <div>
-          <b className="text-sm">Aperçu du rapport PDF</b>
-          <p className="text-xs text-[#687386]">
-            Le document n’est pas téléchargé.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fermer l’aperçu"
-          className="grid size-9 place-items-center text-[#536074] hover:bg-[#f1f3f5]"
-        >
-          <X size={19} />
-        </button>
-      </div>
-      <iframe
-        src={url}
-        title="Aperçu du rapport PDF"
-        className="mx-auto min-h-0 w-full max-w-[1100px] flex-1 border-0 bg-white"
-      />
     </div>
   );
 }
@@ -1620,7 +1627,7 @@ function AccountSelect({
         <span
           className={`min-w-0 flex-1 truncate text-sm ${selected ? "font-medium text-[#172033]" : "text-[#7b8493]"}`}
         >
-          {selected ? `@${selected.username}` : "Sélectionner un compte"}
+          {selected ? `@${selected.username}` : "Sélectionnez votre compte"}
         </span>
         <ChevronDown
           size={17}

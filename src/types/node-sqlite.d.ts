@@ -4,7 +4,8 @@ declare module "node:sqlite" {
     exec(sql: string): void;
     prepare(sql: string): {
       all(...values: unknown[]): unknown[];
-      run(...values: unknown[]): unknown;
+      get(...values: unknown[]): unknown;
+      run(...values: unknown[]): { changes: number | bigint; lastInsertRowid: number | bigint };
     };
   }
 }

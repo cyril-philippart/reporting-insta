@@ -12,6 +12,8 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - Copie interne invisible envoyée séparément avec un objet dédié.
 - Taux d’engagement par post ((Interactions des posts publiés sur la période ÷ Nombre de ces posts ÷ Followers au total) × 100, hors stories) dans la vue d’ensemble, le PDF et les données de l’analyse IA, comparé à la période précédente en points.
 - Renouvellement automatique des tokens Instagram (vérification toutes les 12 h, renouvellement dès qu’un token a 7 jours) avec une notification dans l’application.
+- Page « Envoi des rapports » : préparation en un clic des rapports de tous les comptes (statistiques, analyse IA, vignettes intégrées), aperçu du PDF, modification du rapport (analyse) et de l’e-mail (destinataire, objet, message), envoi compte par compte ou groupé, renvoi d’un rapport déjà envoyé, récapitulatif unique des envois à l’adresse de copie interne (au lieu d’une copie de chaque rapport) avec suivi par compte (prêt, à vérifier, erreur, envoyé) et historique par mois.
+- Préparation automatique des rapports du mois écoulé le 2 du mois à 8 h (heure de Paris), rattrapée jusqu’au 14 si le serveur était arrêté et reprise après un redémarrage, avec un e-mail « rapports prêts à relire » à l’adresse de copie interne et un bandeau sur le tableau de bord tant que des rapports restent à envoyer. Aucun rapport n’est envoyé aux clients sans validation.
 
 ### Changed
 
@@ -20,7 +22,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - La mention technique du compte et des dates ISO a été retirée du corps de l’e-mail.
 - Suppression de la limite de 90 jours : toute période passée peut être consultée.
 - La carte « Clics sur un lien » devient « Clics sur le lien en bio » pour la distinguer de la métrique de Meta Business Suite.
-- À l’ouverture, le dernier rapport est rechargé depuis Meta au lieu d’être réaffiché tel quel.
+- À l’ouverture, aucun compte n’est présélectionné et aucune statistique n’est chargée : l’accueil invite à sélectionner le compte à analyser.
 - Grand écran : interface pleine largeur, indicateurs sur une ligne, graphiques sur trois colonnes et colonne latérale pour l’analyse et le top contenus.
 - Mobile, portable et grand écran : cartes « Followers au total » (bleu nuit) et « Taux d’engagement » (teinte claire) mises en avant, à l’écran comme dans le PDF.
 - PDF : définitions simplifiées pour les clients (taux d’engagement sans formule, clics sur le lien reformulés, explication des followers retirée).

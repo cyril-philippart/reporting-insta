@@ -17,6 +17,12 @@ Les comptes Instagram se gèrent ensuite depuis **Gérer les comptes** dans l’
 
 Les tokens longue durée expirent 60 jours après leur émission. Le serveur vérifie les comptes au démarrage puis toutes les 12 h, et renouvelle tout token âgé d’au moins 7 jours via `refresh_access_token` (`src/lib/instagram/token-refresh.ts`). Une notification apparaît dans l’application après chaque renouvellement. Un token déjà expiré ne peut plus être renouvelé : il faut le régénérer dans l’app Meta.
 
+### Envoi des rapports
+
+La page `/envois` prépare les rapports du dernier mois complet pour tous les comptes actifs : statistiques Meta, analyse IA et vignettes des top contenus intégrées au rapport (les URL d’images Meta expirent). Les comptes sont traités un par un en tâche de fond. Chaque rapport peut être relu, modifié (destinataire, analyse) ou actualisé, puis les rapports cochés sont envoyés en une fois. Les rapports et l’état des envois sont stockés dans la table `campaign_reports` (`src/lib/campaigns/`) ; un rapport déjà envoyé peut être corrigé puis renvoyé explicitement. Après chaque envoi, un récapitulatif unique part à `REPORT_EMAIL_BCC`.
+
+Le 2 du mois à 8 h (heure de Paris), le serveur prépare seul les rapports du mois écoulé (`src/lib/campaigns/schedule.ts` : vérification toutes les 30 min, rattrapage jusqu’au 14, reprise après redémarrage, table `campaign_runs`), puis envoie à `REPORT_EMAIL_BCC` un e-mail « rapports prêts à relire » avec un lien vers `APP_URL/envois`. Rien n’est envoyé aux clients sans validation. Si les rapports du mois ont déjà été préparés à la main, aucune préparation ni notification n’a lieu.
+
 Le token est lu uniquement par `src/lib/instagram/client.ts`. Il ne doit jamais être préfixé par `NEXT_PUBLIC_`.
 
 ## Commandes
