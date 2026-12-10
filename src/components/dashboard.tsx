@@ -136,6 +136,7 @@ export function Dashboard() {
   const [accountId, setAccountId] = useState("");
   const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
+  const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [accountEmail, setAccountEmail] = useState("");
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
@@ -257,6 +258,7 @@ export function Dashboard() {
       return;
     }
     setToken("");
+    setAddAccountOpen(false);
     setAccountEmail("");
     await refreshAccounts();
     setAccountLoading(false);
@@ -565,12 +567,26 @@ export function Dashboard() {
                 </div>
                 <form
                   onSubmit={addAccount}
-                  className="mt-6 border-t border-[#e5e9ef] pt-5"
+                  className="mt-5 border border-[#e5e9ef] sm:mt-6 sm:border-x-0 sm:border-b-0 sm:pt-5"
                 >
-                  <div className="mb-3 flex items-center gap-2 font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setAddAccountOpen((open) => !open)}
+                    aria-expanded={addAccountOpen}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left font-bold hover:bg-[#f8f9fb] sm:pointer-events-none sm:mb-3 sm:p-0 sm:hover:bg-transparent"
+                  >
                     <Plus size={17} />
-                    Ajouter un compte
-                  </div>
+                    <span className="flex-1">Ajouter un compte</span>
+                    <ChevronDown
+                      size={18}
+                      className={`text-[#687386] transition-transform duration-300 ease-out sm:hidden ${addAccountOpen || !accounts.length ? "rotate-180" : ""}`}
+                    />
+                  </button>
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none sm:grid-rows-[1fr] sm:opacity-100 ${addAccountOpen || !accounts.length ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+                  >
+                  <div className="min-h-0 overflow-hidden">
+                  <div className="border-t border-[#e5e9ef] px-4 pb-4 pt-3 sm:border-0 sm:p-0">
                   <p className="mb-4 text-xs leading-5 text-[#687386]">
                     Associez le destinataire du rapport au compte. Le token est
                     vérifié auprès de Meta puis chiffré et ne sera jamais
@@ -621,6 +637,9 @@ export function Dashboard() {
                   {adminError && (
                     <p className="mt-3 text-sm text-[#a82c35]">{adminError}</p>
                   )}
+                  </div>
+                  </div>
+                  </div>
                 </form>
               </div>
             </div>
@@ -1688,17 +1707,17 @@ function DateField({
   onChange: (value: string) => void;
 }) {
   return (
-    <label>
+    <label className="block min-w-0">
       <span className="mb-2 block text-xs font-semibold uppercase text-[#687386]">
         {label}
       </span>
-      <span className="relative block">
+      <span className="relative block min-w-0">
         <CalendarDays
-          className="pointer-events-none absolute left-3 top-3 text-[#687386]"
+          className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-[#687386]"
           size={18}
         />
         <input
-          className="h-11 w-full border border-[#cfd5dd] bg-white pl-10 pr-3 text-sm outline-none focus:border-[#238bd0]"
+          className="block h-11 w-full min-w-0 max-w-full appearance-none rounded-none border border-[#cfd5dd] bg-white py-0 pl-10 pr-3 text-left text-sm leading-[42px] outline-none focus:border-[#238bd0] [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:leading-[42px]"
           type="date"
           value={value}
           min={min}

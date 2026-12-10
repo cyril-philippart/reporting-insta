@@ -53,6 +53,6 @@ div.fixed.inset-0.z-50 > [role="dialog"] {
 
 @media (max-width: 640px) {
   header button:has(svg) { padding: 10px 12px; }
-  div.fixed.inset-0.z-50 { align-items: flex-end !important; padding: 12px !important; }
-  div.fixed.inset-0.z-50 > [role="dialog"] { max-height: calc(100vh - 24px); }
+  div.fixed.inset-0.z-50 { align-items: center !important; padding: 12px !important; }
+  div.fixed.inset-0.z-50 > [role="dialog"] { max-height: calc(100dvh - 24px); }
 }

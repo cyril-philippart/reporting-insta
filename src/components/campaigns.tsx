@@ -377,7 +377,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
                   <StatusBadge row={row} problem={problem} />
                 </div>
 
-                <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-2 xl:col-start-auto xl:flex-nowrap xl:justify-end">
+                <div className="col-span-2 grid grid-cols-2 gap-2 sm:col-span-1 sm:col-start-2 sm:flex sm:flex-wrap sm:items-center xl:col-start-auto xl:flex-nowrap xl:justify-end">
                   {hasReport && (
                     <RowButton onClick={() => void preview(row.accountId)} disabled={previewing === row.accountId}>
                       {previewing === row.accountId ? <LoaderCircle size={14} className="animate-spin" /> : <Eye size={14} />}
@@ -390,7 +390,11 @@ Le renvoyer à ${row.recipient} ?`)) return;
                         <Pencil size={14} />
                         Modifier le rapport
                       </RowButton>
-                      <RowButton onClick={() => setEditing({ item: row, kind: "email" })} disabled={busy}>
+                      <RowButton
+                        onClick={() => setEditing({ item: row, kind: "email" })}
+                        disabled={busy}
+                        className={row.status === "sent" ? "col-span-2 sm:col-span-1" : undefined}
+                      >
                         <Mail size={14} />
                         Modifier l’e-mail
                       </RowButton>
@@ -399,6 +403,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
                   {(row.status === "ready" || row.status === "error" || row.status === "missing") && (
                     <RowButton
                       disabled={busy}
+                      className={row.status === "ready" ? undefined : "col-span-2 sm:col-span-1"}
                       onClick={() => {
                         if (
                           row.status === "ready" &&
@@ -418,7 +423,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
                       onClick={() => send([row])}
                       disabled={!canSend || busy}
                       title={problem ?? undefined}
-                      className="flex h-10 w-full items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-40 sm:h-9 sm:w-auto"
+                      className="col-span-2 flex h-11 w-full items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-40 sm:h-9 sm:w-auto"
                     >
                       <Send size={14} />
                       Envoyer
@@ -429,7 +434,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
                       type="button"
                       onClick={() => resend(row)}
                       disabled={busy || !row.recipient}
-                      className="flex h-10 w-full items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-40 sm:h-9 sm:w-auto"
+                      className="col-span-2 flex h-11 w-full items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-40 sm:h-9 sm:w-auto"
                     >
                       <RotateCw size={14} />
                       Renvoyer
@@ -529,12 +534,12 @@ function SelectAll({
   );
 }
 
-function RowButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+function RowButton({ children, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
       {...props}
-      className="flex h-9 items-center gap-1.5 border border-[#cfd5dd] bg-white px-3 text-xs font-semibold hover:bg-[#f5f7f9] disabled:opacity-50"
+      className={`flex h-10 min-w-0 items-center justify-center gap-1.5 border border-[#cfd5dd] bg-white px-3 text-xs font-semibold hover:bg-[#f5f7f9] disabled:opacity-50 sm:h-9 sm:justify-start ${className ?? ""}`}
     >
       {children}
     </button>
