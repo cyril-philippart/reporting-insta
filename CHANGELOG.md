@@ -8,6 +8,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ### Added
 
+- Page publique « Politique de confidentialité » (`/confidentialite`), lisible sans connexion, demandée par Meta pour la validation de l’application. Les pages de l’outil passent dans un groupe de routes `(app)` (adresses inchangées). Supprimer un compte efface désormais aussi ses rapports, son historique mensuel et ses alertes.
 - Mode de simulation locale pour tester le parcours d’envoi sans expédier d’e-mail.
 - Copie interne invisible envoyée séparément avec un objet dédié.
 - Taux d’engagement par post ((Interactions des posts publiés sur la période ÷ Nombre de ces posts ÷ Followers au total) × 100, hors stories) dans la vue d’ensemble, le PDF et les données de l’analyse IA, comparé à la période précédente en points.

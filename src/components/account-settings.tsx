@@ -22,7 +22,7 @@ export function AccountSettings() {
   }
 
   async function remove(account: ManagedAccount) {
-    if (!confirm(`Supprimer @${account.username} ?`)) return;
+    if (!confirm(`Supprimer @${account.username} ?\n\nSon token, ses rapports, son historique et ses alertes seront définitivement effacés.`)) return;
     await apiFetch("/api/accounts", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },

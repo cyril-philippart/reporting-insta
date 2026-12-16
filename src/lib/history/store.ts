@@ -34,3 +34,7 @@ export function readMonthlyHistory(accountId: string): HistoryRow[] {
     covered_days AS coveredDays, total_days AS totalDays FROM monthly_metric_history
     WHERE account_id = ? ORDER BY month ASC`).all(accountId) as HistoryRow[];
 }
+
+export function deleteMonthlyHistory(accountId: string) {
+  getDatabase().prepare("DELETE FROM monthly_metric_history WHERE account_id = ?").run(accountId);
+}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth/session";
+import { purgeAccount } from "@/lib/accounts/purge";
 import {
-  deleteAccount,
   listAccounts,
   saveAccount,
   updateAccountEmail,
@@ -65,6 +65,6 @@ export async function DELETE(request: Request) {
   if (!(await isAuthenticated()))
     return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   const { id } = await request.json();
-  deleteAccount(String(id));
+  purgeAccount(String(id));
   return NextResponse.json({ ok: true });
 }

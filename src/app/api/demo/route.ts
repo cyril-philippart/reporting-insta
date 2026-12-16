@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth/session";
-import { deleteAccount, listAccounts, saveAccount, setTokenExpiry } from "@/lib/accounts/store";
-import { pruneAlerts } from "@/lib/alerts/store";
+import { listAccounts, saveAccount, setTokenExpiry } from "@/lib/accounts/store";
+import { purgeAccount } from "@/lib/accounts/purge";
 import { isScanRunning, scanAlerts } from "@/lib/alerts/scan";
-import { deleteAccountCampaigns } from "@/lib/campaigns/store";
 import { DEMO_PROFILES, isDemoAccount } from "@/lib/demo/accounts";
 
 /**
@@ -33,11 +32,7 @@ export async function POST(request: Request) {
 
   if (action === "remove") {
     const demo = listAccounts().filter((account) => isDemoAccount(account.id));
-    for (const account of demo) {
-      deleteAccount(account.id);
-      deleteAccountCampaigns(account.id);
-    }
-    pruneAlerts(listAccounts().map((account) => account.id));
+    for (const account of demo) purgeAccount(account.id);
     return NextResponse.json({ removed: demo.length });
   }
 
