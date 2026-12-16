@@ -3,6 +3,7 @@ import type { ReportData } from "../reporting/types";
 import { formatPeriodLabel } from "../reporting/dates";
 import { generateReportPdf } from "../pdf/generate";
 import { escapeHtml } from "./templates";
+import { isDemoAccount } from "../demo/accounts";
 import {
   buildDeliverySummary,
   buildPreparationNotice,
@@ -67,7 +68,8 @@ export async function sendReportEmail(input: {
   message?: string;
   internalCopy?: boolean;
 }): Promise<{ simulated: boolean }> {
-  if (isEmailSimulationEnabled()) return { simulated: true };
+  // A demonstration account is never e-mailed, whatever the configuration.
+  if (isEmailSimulationEnabled() || isDemoAccount(input.report.account.id)) return { simulated: true };
   const smtp = smtpConfiguration();
   if (!smtp) throw new EmailConfigurationError();
 

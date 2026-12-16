@@ -1,10 +1,11 @@
-import { addDays, daysInclusive, formatDate, listDays, previousPeriod } from "@/lib/reporting/dates";
+import { addDays, daysInclusive, formatDate, listDays, monthToDate, previousPeriod } from "@/lib/reporting/dates";
 import { readMonthlyHistory, saveMonthlyHistory, type HistoryRow } from "@/lib/history/store";
 import { calculateEvolution, checkConsistency } from "@/lib/reporting/statistics";
 import type { DailyView, InstagramMetric, MetricData, MonthlyMetric, ReportData, TopContent } from "@/lib/reporting/types";
 import { normalizeFollowerAdds, normalizeTotal } from "./normalize";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getAccountToken } from "@/lib/accounts/store";
+import { demoMonitoringSnapshot, demoReport, isDemoAccount } from "@/lib/demo/accounts";
 
 const GRAPH_URL = "https://graph.instagram.com";
 const API_VERSION = process.env.INSTAGRAM_API_VERSION ?? "v25.0";
@@ -243,11 +244,52 @@ async function buildInstagramReport(start: string, end: string): Promise<ReportD
   };
 }
 
+/**
+ * What the alerts look at: the latest posts with their insights, and views and reach of the
+ * last 7 full days against the 7 days before.
+ */
+async function buildMonitoringSnapshot(now: Date) {
+  const today = formatDate(now);
+  const month = monthToDate(now.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" }));
+  const fields = "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp";
+  const [account, current, previous, monthCurrent, monthPrevious, media] = await Promise.all([
+    graphRequest<{ followers_count?: number }>("/me", { fields: "followers_count" }),
+    getTotals(addDays(today, -7), addDays(today, -1)),
+    getTotals(addDays(today, -14), addDays(today, -8)),
+    getTotals(month.start, month.end),
+    getTotals(month.previousStart, month.previousEnd),
+    graphRequest<{ data?: MediaItem[] }>("/me/media", { fields, limit: "30" }),
+  ]);
+  const compared = (metric: InstagramMetric) => ({ current: monthCurrent[metric], previous: monthPrevious[metric] });
+  const posts = await enrichMedia((media.data ?? []).filter((item) => item.media_product_type !== "STORY"));
+  return {
+    followersCount: typeof account.followers_count === "number" ? account.followers_count : null,
+    posts,
+    views: { current: current.views, previous: previous.views },
+    reach: { current: current.reach, previous: previous.reach },
+    month: {
+      ...month,
+      views: compared("views"),
+      reach: compared("reach"),
+      interactions: compared("total_interactions"),
+      follows: compared("follows"),
+    },
+  };
+}
+
+export async function getMonitoringSnapshot(accountId: string, now = new Date()) {
+  const token = getAccountToken(accountId);
+  if (!token) throw new InstagramApiError(404, "Compte Instagram introuvable.");
+  if (isDemoAccount(accountId)) return demoMonitoringSnapshot(accountId);
+  return tokenContext.run(token, () => buildMonitoringSnapshot(now));
+}
+
 export async function verifyInstagramToken(token: string) {
   return tokenContext.run(token, () => graphRequest<{id:string;username:string}>("/me", { fields:"id,username" }));
 }
 export async function getInstagramReport(start: string, end: string, accountId?: string): Promise<ReportData> {
   const token = accountId ? getAccountToken(accountId) : process.env.INSTAGRAM_ACCESS_TOKEN;
   if (!token) throw new InstagramApiError(404, "Compte Instagram introuvable.");
+  if (accountId && isDemoAccount(accountId)) return demoReport(accountId, start, end);
   return tokenContext.run(token, () => buildInstagramReport(start,end));
 }

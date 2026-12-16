@@ -9,6 +9,7 @@ import {
 } from "../email/report-mail";
 import { formatPeriodLabel } from "../reporting/dates";
 import { getInstagramReport } from "../instagram/client";
+import { isDemoAccount } from "../demo/accounts";
 import type { ReportData } from "../reporting/types";
 import {
   getCampaignItem,
@@ -164,6 +165,10 @@ export function sendCampaign(month: string, accountIds: string[]) {
           internalCopy: false,
         });
         // A simulated send (local testing) must neither look like a real one nor lock the report.
+        if (isDemoAccount(accountId)) {
+          markSendFailed(month, accountId, "Compte de démonstration : aucun e-mail n’est parti.");
+          continue; // nor does it appear in the agency's summary
+        }
         if (simulated) markSendFailed(month, accountId, "Envoi simulé (EMAIL_SIMULATION) : aucun e-mail n’est parti.");
         else markSent(month, accountId, item.recipient);
         summary.push({ username, recipient: item.recipient, sent: true });

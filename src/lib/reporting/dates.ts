@@ -88,3 +88,19 @@ export function formatPeriodShort(start: string, end: string): string {
   if (sameMonth) return shortMonthFormatter.format(startDate);
   return `${numericDayMonthFormatter.format(startDate)}–${numericDayMonthFormatter.format(endDate)}`;
 }
+
+/**
+ * From the 1st of the month to the given day, and the same days of the previous month
+ * (cut at its last day: 1–31 March is compared with 1–28 February).
+ */
+export function monthToDate(today: string) {
+  const [year, month, day] = today.split("-").map(Number);
+  const previousLength = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
+  const previousStart = formatDate(new Date(Date.UTC(year, month - 2, 1)));
+  return {
+    start: `${today.slice(0, 7)}-01`,
+    end: today,
+    previousStart,
+    previousEnd: formatDate(new Date(Date.UTC(year, month - 2, Math.min(day, previousLength)))),
+  };
+}

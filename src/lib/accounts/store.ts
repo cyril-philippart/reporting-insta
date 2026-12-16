@@ -145,6 +145,18 @@ export function listTokenRefreshCandidates(): TokenRefreshCandidate[] {
     issuedAt: row.issuedAt,
   }));
 }
+/** Active accounts watched by the alerts, with the token expiry Meta announced at the last renewal. */
+export function listMonitoredAccounts(): Array<{ id: string; username: string; tokenExpiresAt: string | null }> {
+  return db()
+    .prepare(
+      "SELECT id, username, token_expires_at AS tokenExpiresAt FROM instagram_accounts WHERE active=1 ORDER BY username",
+    )
+    .all() as Array<{ id: string; username: string; tokenExpiresAt: string | null }>;
+}
+/** Sets the announced token expiry without renewing anything (demonstration accounts). */
+export function setTokenExpiry(id: string, expiresAt: string | null) {
+  db().prepare("UPDATE instagram_accounts SET token_expires_at=? WHERE id=?").run(expiresAt, id);
+}
 export function recordTokenRefresh(id: string, token: string, expiresAt: string) {
   const now = new Date().toISOString();
   db()

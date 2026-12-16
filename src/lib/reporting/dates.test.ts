@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysInclusive, formatDayMonth, formatPeriodLabel, listDays, previousPeriod, validateInsightsPeriod } from "./dates";
+import { daysInclusive, formatDayMonth, formatPeriodLabel, listDays, monthToDate, previousPeriod, validateInsightsPeriod } from "./dates";
 
 describe("périodes", () => {
   it("compte les bornes inclusivement", () => expect(daysInclusive("2026-09-01", "2026-09-07")).toBe(7));
@@ -21,4 +21,13 @@ describe("formatPeriodLabel", () => {
   it("affiche les dates pour une periode sur deux mois", () => {
     expect(formatPeriodLabel("2026-08-28", "2026-09-03")).toBe("Du 28 août 2026 au 3 septembre 2026");
   });
+});
+
+describe("mois en cours", () => {
+  it("compare aux mêmes jours du mois précédent", () =>
+    expect(monthToDate("2026-12-16")).toEqual({ start: "2026-12-01", end: "2026-12-16", previousStart: "2026-11-01", previousEnd: "2026-11-16" }));
+  it("s’arrête au dernier jour d’un mois plus court", () =>
+    expect(monthToDate("2027-03-31")).toMatchObject({ previousStart: "2027-02-01", previousEnd: "2027-02-28" }));
+  it("passe d’une année à l’autre en janvier", () =>
+    expect(monthToDate("2027-01-05")).toMatchObject({ previousStart: "2026-12-01", previousEnd: "2026-12-05" }));
 });

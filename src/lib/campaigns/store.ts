@@ -180,3 +180,8 @@ export function markRunDone(month: string) {
     .prepare("INSERT INTO campaign_runs (month, started_at, done_at) VALUES (?, ?, ?) ON CONFLICT(month) DO UPDATE SET done_at=excluded.done_at")
     .run(month, now, now);
 }
+
+/** Forgets every report of an account (used when demonstration accounts are removed). */
+export function deleteAccountCampaigns(accountId: string) {
+  db().prepare("DELETE FROM campaign_reports WHERE account_id=?").run(accountId);
+}

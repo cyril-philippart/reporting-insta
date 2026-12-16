@@ -1,3 +1,8 @@
-import { Dashboard } from "@/components/dashboard";
-import { Suspense } from "react";
-export default function Home() { return <Suspense fallback={<main className="min-h-screen bg-[#f4f6f8]"/>}><Dashboard/></Suspense>; }
+import type { Metadata } from "next";
+import { Today } from "@/components/today";
+
+export const metadata: Metadata = { title: "Accueil · CYNES Reporting" };
+
+export default function HomePage() {
+  return <Today />;
+}

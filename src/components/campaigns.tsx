@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   Check,
   CircleAlert,
@@ -16,8 +15,8 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { apiFetch, UNAUTHORIZED_EVENT } from "./api-fetch";
-import { AppHeader } from "./app-header";
+import { apiFetch } from "./api-fetch";
+import type { ManagedAccount } from "./app-shell";
 import { PdfPreviewDialog } from "./pdf-preview-dialog";
 import { formatPeriodLabel } from "@/lib/reporting/dates";
 
@@ -81,8 +80,8 @@ async function readJson<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-export function Campaigns() {
-  const router = useRouter();
+/** Monthly reports of every account (agency mode), or of one account when `account` is given. */
+export function Campaigns({ account }: { account?: ManagedAccount } = {}) {
   const [month, setMonth] = useState("");
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [error, setError] = useState("");
@@ -107,13 +106,6 @@ export function Campaigns() {
     const timer = window.setTimeout(() => void load(""), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
-
-  // Session expired: the login screen lives on the dashboard.
-  useEffect(() => {
-    const onUnauthorized = () => router.push("/");
-    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-  }, [router]);
 
   // While reports are being prepared or sent, follow their progress.
   useEffect(() => {
@@ -171,9 +163,16 @@ export function Campaigns() {
       </Shell>
     );
 
+  // Account mode: only that account's report, while the campaign itself stays shared.
+  const scoped = account
+    ? {
+        items: campaign.items.filter((item) => item.accountId === account.id),
+        missing: campaign.missing.filter((item) => item.accountId === account.id),
+      }
+    : campaign;
   const rows: Row[] = [
-    ...campaign.items,
-    ...campaign.missing.map((account) => ({ ...account, status: "missing" as const })),
+    ...scoped.items,
+    ...scoped.missing.map((item) => ({ ...item, status: "missing" as const })),
   ].sort((a, b) => a.username.localeCompare(b.username));
   const sendable = rows.filter((row) => !sendProblem(row));
   const selected = sendable.filter((row) => !excluded.has(row.accountId));
@@ -183,7 +182,7 @@ export function Campaigns() {
   const preparing = count("preparing");
   const sending = count("sending");
   const missing = count("missing");
-  const nothingPrepared = campaign.items.length === 0;
+  const nothingPrepared = scoped.items.length === 0;
   const label = monthLabel(campaign.month);
 
   function toggle(accountId: string) {
@@ -233,9 +232,11 @@ Le renvoyer à ${row.recipient} ?`)) return;
 
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold sm:text-3xl">Envoi des rapports</h1>
+          <h1 className="text-2xl font-bold sm:text-3xl">{account ? "Rapports" : "Envoi des rapports"}</h1>
           <p className="mt-2 text-sm text-[#687386]">
-            Préparez, relisez puis envoyez les rapports mensuels de tous vos clients.
+            {account
+              ? `Rapport mensuel de @${account.username} : relisez, modifiez puis envoyez-le.`
+              : "Préparez, relisez puis envoyez les rapports mensuels de tous vos clients."}
           </p>
         </div>
         <label className="w-full text-xs font-semibold uppercase text-[#687386] sm:w-64">
@@ -253,7 +254,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
             {campaign.months.map((option) => (
               <option key={option.month} value={option.month}>
                 {monthLabel(option.month)}
-                {option.total ? ` · ${option.sent}/${option.total} ${option.sent > 1 ? "envoyés" : "envoyé"}` : ""}
+                {!account && option.total ? ` · ${option.sent}/${option.total} ${option.sent > 1 ? "envoyés" : "envoyé"}` : ""}
               </option>
             ))}
           </select>
@@ -271,7 +272,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
         <div className="flex flex-col gap-2 sm:flex-row">
           {(nothingPrepared || missing > 0) && (
             <button
-              onClick={() => void run("prepare", nothingPrepared ? undefined : campaign.missing.map((account) => account.accountId))}
+              onClick={() => void run("prepare", account ? [account.id] : nothingPrepared ? undefined : scoped.missing.map((item) => item.accountId))}
               disabled={campaign.busy}
               className={`flex h-10 items-center justify-center gap-2 px-4 text-sm font-semibold disabled:opacity-60 ${
                 nothingPrepared
@@ -306,7 +307,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
         <div role="status" className="mt-4 flex items-center gap-3 border border-[#cfe0ee] bg-[#f3f8fc] px-4 py-3 text-sm text-[#1d5f8f]">
           <LoaderCircle size={17} className="shrink-0 animate-spin" />
           {preparing > 0
-            ? `Préparation en cours : ${campaign.items.length - preparing}/${campaign.items.length} ${campaign.items.length > 1 ? "rapports prêts" : "rapport prêt"}. Les statistiques et analyses sont générées compte par compte, vous pouvez quitter la page.`
+            ? `Préparation en cours : ${scoped.items.length - preparing}/${scoped.items.length} ${scoped.items.length > 1 ? "rapports prêts" : "rapport prêt"}. Les statistiques et analyses sont générées compte par compte, vous pouvez quitter la page.`
             : `Envoi en cours : ${sending} rapport${sending > 1 ? "s" : ""} restant${sending > 1 ? "s" : ""}.`}
         </div>
       )}
@@ -321,7 +322,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
       {rows.length === 0 ? (
         <Placeholder>
           <b>Aucun compte Instagram</b>
-          <p className="mt-1">Ajoutez vos clients depuis « Gérer les comptes » sur le tableau de bord.</p>
+          <p className="mt-1">Ajoutez vos clients depuis « Paramètres comptes ».</p>
         </Placeholder>
       ) : nothingPrepared && !campaign.busy ? (
         <Placeholder>
@@ -452,12 +453,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return (
-    <main className="min-h-screen bg-[#f4f6f8] text-[#172033]">
-      <AppHeader active="/envois" />
-      <div className="mx-auto max-w-[1400px] px-5 py-8 sm:px-8">{children}</div>
-    </main>
-  );
+  return <div className="mx-auto max-w-[1400px]">{children}</div>;
 }
 
 function Counter({ value, label, color }: { value: number; label: string; color: string }) {

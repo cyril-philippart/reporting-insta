@@ -1,3 +1,4 @@
+import { isDemoAccount } from "../demo/accounts";
 import { sendPreparationNotice } from "../email/report-mail";
 import { formatPeriodLabel } from "../reporting/dates";
 import { monthDueForPreparation } from "./months";
@@ -14,7 +15,7 @@ export function appUrl(path: string) {
 async function notify(month: string) {
   const { items, period } = getCampaign(month);
   const lines = items
-    .filter((item) => item.status === "ready" || item.status === "error")
+    .filter((item) => (item.status === "ready" || item.status === "error") && !isDemoAccount(item.accountId))
     .map((item) => {
       const problem = item.status === "ready" ? item.issue ?? sendableProblem(item) : null;
       return {

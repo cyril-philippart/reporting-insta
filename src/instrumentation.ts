@@ -5,4 +5,6 @@ export async function register() {
   scheduleTokenRefresh();
   const { scheduleMonthlyPreparation } = await import("@/lib/campaigns/schedule");
   scheduleMonthlyPreparation();
+  const { scheduleAlertScans } = await import("@/lib/alerts/scan");
+  scheduleAlertScans();
 }

@@ -2,10 +2,8 @@
 /* eslint-disable @next/next/no-img-element -- Meta returns short-lived CDN URLs that cannot use stable Next image hosts. */
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import {
   ArrowDownRight,
-  ArrowRight,
   ArrowUpRight,
   CalendarDays,
   Camera,
@@ -16,16 +14,11 @@ import {
   Eye,
   Heart,
   Info,
-  KeyRound,
   LoaderCircle,
   Mail,
-  Pencil,
-  Plus,
   RefreshCw,
   Send,
-  Settings,
   Sparkles,
-  Trash2,
   TriangleAlert,
   Users,
   X,
@@ -46,8 +39,8 @@ import {
   getEngagement,
 } from "@/lib/reporting/statistics";
 import { ViewsChart } from "./views-chart";
-import { apiFetch, UNAUTHORIZED_EVENT } from "./api-fetch";
-import { AppHeader } from "./app-header";
+import { apiFetch } from "./api-fetch";
+import { useShell } from "./app-shell";
 import { PdfPreviewDialog } from "./pdf-preview-dialog";
 
 const number = new Intl.NumberFormat("fr-FR");
@@ -61,29 +54,6 @@ function emailPeriodLabel(date: string) {
   }).format(new Date(`${date}T12:00:00Z`));
   return /^[aeiouyh]/i.test(month) ? `d’${month}` : `de ${month}`;
 }
-
-type TokenRefreshNotice = {
-  id: string;
-  username: string;
-  refreshedAt: string;
-  expiresAt: string | null;
-};
-
-type CampaignSummary = {
-  month: string;
-  period: { start: string; end: string };
-  items: Array<{ status: string; issue: string | null; recipient: string | null; analysis: string }>;
-};
-
-type PendingReports = { month: string; label: string; ready: number; toCheck: number; errors: number; total: number };
-
-const REPORTS_POPUP_KEY = "cynes-reporting:reports-popup-later";
-
-type ManagedAccount = {
-  id: string;
-  username: string;
-  clientEmail: string | null;
-};
 
 class ReportFetchError extends Error {
   constructor(
@@ -111,7 +81,8 @@ async function fetchReport(
   return payload as ReportData;
 }
 
-export function Dashboard() {
+/** Statistics of one account (account mode): the account comes from the URL. */
+export function Dashboard({ accountId }: { accountId: string }) {
   const today = iso(new Date());
   const [start, setStart] = useState(() =>
     iso(new Date(Date.now() - 6 * 86_400_000)),
@@ -132,155 +103,24 @@ export function Dashboard() {
     "Bonjour,\n\nVeuillez trouver ci-joint votre rapport de performances Instagram.\n\nBien cordialement,\nL’équipe CYNES",
   );
   const [emailStatus, setEmailStatus] = useState("");
-  const [accounts, setAccounts] = useState<ManagedAccount[]>([]);
-  const [accountId, setAccountId] = useState("");
-  const [password, setPassword] = useState("");
-  const [token, setToken] = useState("");
-  const [addAccountOpen, setAddAccountOpen] = useState(false);
-  const [accountEmail, setAccountEmail] = useState("");
-  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
-  const [adminOpen, setAdminOpen] = useState(false);
-  const [accountLoading, setAccountLoading] = useState(false);
-  const [adminError, setAdminError] = useState("");
-  const [tokenNotices, setTokenNotices] = useState<TokenRefreshNotice[]>([]);
-  const [pendingReports, setPendingReports] = useState<PendingReports | null>(null);
+  const { accounts } = useShell();
+  const account = accounts.find((item) => item.id === accountId);
   useEffect(
     () => () => {
       if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
     },
     [pdfPreviewUrl],
   );
-  async function refreshAccounts() {
-    const r = await apiFetch("/api/accounts");
-    if (r.status === 401) {
-      setAuthenticated(false);
-      return;
-    }
-    const data = await r.json();
-    setAccounts(data);
-    // No account is preselected: nothing is fetched until the user picks one.
-    setAccountId((current) => (data.some((account: ManagedAccount) => account.id === current) ? current : ""));
-    setAuthenticated(true);
-  }
-  useEffect(() => {
-    apiFetch("/api/accounts")
-      .then(async (r) => ({ status: r.status, data: await r.json() }))
-      .then(({ status, data }) => {
-        if (status === 401) {
-          setAuthenticated(false);
-          return;
-        }
-        setAccounts(data);
-        setAccountId((current) => (data.some((account: ManagedAccount) => account.id === current) ? current : ""));
-        setAuthenticated(true);
-      });
-  }, []);
-  // Tokens renewed in the background since the last visit (see lib/instagram/token-refresh).
-  useEffect(() => {
-    if (!authenticated) return;
-    apiFetch("/api/accounts/token-refresh")
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data: TokenRefreshNotice[]) => setTokenNotices(data))
-      .catch(() => {
-        /* The notice is informative only. */
-      });
-  }, [authenticated]);
-  // Monthly reports prepared (on the 2nd, or by hand) but not all sent yet: point to the sending page.
-  useEffect(() => {
-    if (!authenticated) return;
-    apiFetch("/api/campaigns")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: CampaignSummary | null) => {
-        if (!data) return;
-        const pending = data.items.filter((item) => item.status !== "sent");
-        if (!pending.length) return;
-        // "Later" hides it until the next browser session, for this month only.
-        try {
-          if (sessionStorage.getItem(`${REPORTS_POPUP_KEY}:${data.month}`)) return;
-        } catch {
-          /* Storage unavailable: show it. */
-        }
-        const ready = (item: CampaignSummary["items"][number]) =>
-          item.status === "ready" && !item.issue && Boolean(item.recipient) && Boolean(item.analysis.trim());
-        setPendingReports({
-          month: data.month,
-          label: formatPeriodLabel(data.period.start, data.period.end),
-          ready: pending.filter(ready).length,
-          toCheck: pending.filter((item) => item.status === "ready" && !ready(item)).length,
-          errors: pending.filter((item) => item.status === "error").length,
-          total: pending.length,
-        });
-      })
-      .catch(() => {
-        /* The banner is informative only. */
-      });
-  }, [authenticated]);
-  function dismissTokenNotices() {
-    const ids = tokenNotices.map((notice) => notice.id);
-    setTokenNotices([]);
-    void apiFetch("/api/accounts/token-refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids }),
-    });
-  }
-  // Session cookie expired mid-use: show the login screen instead of a bare "Votre session a expiré : reconnectez-vous.".
-  useEffect(() => {
-    const onUnauthorized = () => setAuthenticated(false);
-    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-  }, []);
-  async function login(e: React.FormEvent) {
-    e.preventDefault();
-    const r = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    if (r.ok) {
-      setError("");
-      await refreshAccounts();
-    } else setError("Mot de passe incorrect.");
-  }
-  async function addAccount(e: React.FormEvent) {
-    e.preventDefault();
-    setAdminError("");
-    setAccountLoading(true);
-    const r = await apiFetch("/api/accounts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, email: accountEmail }),
-    });
-    const data = await r.json();
-    if (!r.ok) {
-      setAdminError(data.error);
-      setAccountLoading(false);
-      return;
-    }
-    setToken("");
-    setAddAccountOpen(false);
-    setAccountEmail("");
-    await refreshAccounts();
-    setAccountLoading(false);
-  }
-  async function updateAccountEmail(id: string, email: string) {
-    const r = await apiFetch("/api/accounts", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, email }),
-    });
-    const data = await r.json();
-    if (!r.ok)
-      throw new Error(data.error ?? "Impossible de modifier l’adresse.");
-    await refreshAccounts();
-  }
-
   async function load(event: React.FormEvent) {
     event.preventDefault();
+    await loadReport(accountId);
+  }
+
+  async function loadReport(id: string) {
     setLoading(true);
     setError("");
     try {
-      setReport(await fetchReport(start, end, accountId));
+      setReport(await fetchReport(start, end, id));
       setAnalysis("");
     } catch (reason) {
       setError(
@@ -292,6 +132,13 @@ export function Dashboard() {
       setLoading(false);
     }
   }
+
+  // The account is chosen by opening its page: its figures load right away (last 7 days).
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadReport(accountId), 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account.
+  }, [accountId]);
 
   async function generateAnalysis() {
     if (!report) return "";
@@ -431,66 +278,8 @@ export function Dashboard() {
     }
   }
 
-  if (authenticated === false)
-    return (
-      <main className="grid min-h-screen place-items-center bg-[#f4f6f8] px-5">
-        <form
-          onSubmit={login}
-          className="w-full max-w-[390px] rounded-[6px] border border-[#dfe3e8] bg-white p-8 shadow-[0_8px_30px_rgba(23,32,51,0.08)]"
-        >
-          <div className="mb-7 flex items-center gap-3">
-            <div className="grid size-10 place-items-center rounded bg-[#172033] font-bold text-white">
-              C
-            </div>
-            <div>
-              <h1 className="text-lg font-bold">CYNES Reporting</h1>
-              <p className="text-xs text-[#687386]">Espace d’administration</p>
-            </div>
-          </div>
-          <label className="text-xs font-semibold uppercase text-[#687386]">
-            Mot de passe
-            <div className="relative mt-2">
-              <KeyRound
-                className="absolute left-3 top-3 text-[#687386]"
-                size={18}
-              />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="h-11 w-full border border-[#cfd5dd] pl-10 pr-3 outline-none focus:border-[#238bd0]"
-                autoFocus
-                required
-              />
-            </div>
-          </label>
-          <button className="mt-4 h-11 w-full bg-[#172033] font-semibold text-white hover:bg-[#273550]">
-            Se connecter
-          </button>
-          {error && (
-            <p className="mt-4 border-l-2 border-red-500 pl-3 text-sm text-red-700">
-              {error}
-            </p>
-          )}
-        </form>
-      </main>
-    );
-  if (authenticated === null) return <Status>Chargement…</Status>;
   return (
-    <main className="min-h-screen bg-[#f4f6f8] text-[#172033]">
-      <AppHeader active="/">
-        <button
-          onClick={() => {
-            setAdminOpen(true);
-            setAdminError("");
-          }}
-          className="flex h-9 shrink-0 items-center gap-2 border border-[#cfd5dd] bg-white px-3 text-sm font-semibold hover:bg-[#f5f7f9]"
-        >
-          <Settings size={16} />{" "}
-          <span className="hidden sm:inline">Gérer les comptes</span>
-        </button>
-      </AppHeader>
-      <div className="mx-auto max-w-[2400px] px-5 py-8 sm:px-8 2xl:px-12 2xl:py-6">
+    <>
         {emailOpen && (
           <EmailDialog
             recipient={emailRecipient}
@@ -513,145 +302,13 @@ export function Dashboard() {
             onClose={() => setPdfPreviewUrl("")}
           />
         )}
-        {adminOpen && (
-          <div
-            className="fixed inset-0 z-50 grid place-items-center bg-[#172033]/35 p-4"
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setAdminOpen(false);
-            }}
-          >
-            <div
-              role="dialog"
-              aria-modal="true"
-              className="w-full max-w-2xl rounded-[6px] border border-[#dfe3e8] bg-white shadow-2xl"
-            >
-              <div className="flex items-start justify-between border-b border-[#e5e9ef] p-5">
-                <div>
-                  <h2 className="text-lg font-bold">Comptes Instagram</h2>
-                  <p className="mt-1 text-sm text-[#687386]">
-                    Ajoutez les profils disponibles dans les rapports.
-                  </p>
-                </div>
-                <button
-                  onClick={() => setAdminOpen(false)}
-                  aria-label="Fermer"
-                  className="grid size-8 place-items-center text-[#687386] hover:bg-[#f1f3f5]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <div className="max-h-[70vh] overflow-y-auto p-5">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {accounts.length ? (
-                    accounts.map((a) => (
-                      <ManagedAccountCard
-                        key={a.id}
-                        account={a}
-                        onEmailChange={updateAccountEmail}
-                        onDelete={async () => {
-                          if (!confirm(`Supprimer @${a.username} ?`)) return;
-                          await apiFetch("/api/accounts", {
-                            method: "DELETE",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ id: a.id }),
-                          });
-                          await refreshAccounts();
-                        }}
-                      />
-                    ))
-                  ) : (
-                    <div className="border border-dashed border-[#cfd5dd] py-7 text-center text-sm text-[#687386]">
-                      Aucun compte configuré
-                    </div>
-                  )}
-                </div>
-                <form
-                  onSubmit={addAccount}
-                  className="mt-5 border border-[#e5e9ef] sm:mt-6 sm:border-x-0 sm:border-b-0 sm:pt-5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setAddAccountOpen((open) => !open)}
-                    aria-expanded={addAccountOpen}
-                    className="flex w-full items-center gap-2 px-4 py-3 text-left font-bold hover:bg-[#f8f9fb] sm:pointer-events-none sm:mb-3 sm:p-0 sm:hover:bg-transparent"
-                  >
-                    <Plus size={17} />
-                    <span className="flex-1">Ajouter un compte</span>
-                    <ChevronDown
-                      size={18}
-                      className={`text-[#687386] transition-transform duration-300 ease-out sm:hidden ${addAccountOpen || !accounts.length ? "rotate-180" : ""}`}
-                    />
-                  </button>
-                  <div
-                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none sm:grid-rows-[1fr] sm:opacity-100 ${addAccountOpen || !accounts.length ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
-                  >
-                  <div className="min-h-0 overflow-hidden">
-                  <div className="border-t border-[#e5e9ef] px-4 pb-4 pt-3 sm:border-0 sm:p-0">
-                  <p className="mb-4 text-xs leading-5 text-[#687386]">
-                    Associez le destinataire du rapport au compte. Le token est
-                    vérifié auprès de Meta puis chiffré et ne sera jamais
-                    réaffiché.
-                  </p>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs font-semibold uppercase text-[#687386]">
-                      E-mail du destinataire
-                      <span className="relative mt-2 block">
-                        <Mail
-                          className="absolute left-3 top-3 text-[#687386]"
-                          size={16}
-                        />
-                        <input
-                          type="email"
-                          value={accountEmail}
-                          onChange={(e) => setAccountEmail(e.target.value)}
-                          className="h-10 w-full border border-[#cfd5dd] pl-10 pr-3 text-sm font-normal normal-case text-[#172033] outline-none focus:border-[#238bd0]"
-                          placeholder="client@entreprise.fr"
-                          required
-                        />
-                      </span>
-                    </label>
-                    <label className="text-xs font-semibold uppercase text-[#687386]">
-                      Token Instagram
-                      <input
-                        type="password"
-                        value={token}
-                        onChange={(e) => setToken(e.target.value)}
-                        className="mt-2 h-10 w-full border border-[#cfd5dd] px-3 text-sm font-normal normal-case text-[#172033] outline-none focus:border-[#238bd0]"
-                        placeholder="Token d’accès Instagram"
-                        autoComplete="new-password"
-                        required
-                      />
-                    </label>
-                    <button
-                      disabled={accountLoading}
-                      className="flex h-10 items-center justify-center gap-2 bg-[#172033] px-5 font-semibold text-white disabled:opacity-60 sm:col-span-2 sm:justify-self-end"
-                    >
-                      {accountLoading ? (
-                        <LoaderCircle className="animate-spin" size={16} />
-                      ) : (
-                        <Plus size={16} />
-                      )}
-                      Ajouter
-                    </button>
-                  </div>
-                  {adminError && (
-                    <p className="mt-3 text-sm text-[#a82c35]">{adminError}</p>
-                  )}
-                  </div>
-                  </div>
-                  </div>
-                </form>
-              </div>
-            </div>
-          </div>
-        )}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4 2xl:mb-4">
           <div>
             <h1 className="text-2xl font-bold sm:text-3xl">
-              Performances Instagram
+              Statistiques
             </h1>
             <p className="mt-2 text-sm text-[#687386]">
-              Analyse des performances du compte professionnel
+              {account ? `@${account.username} · ` : ""}Analyse des performances sur la période choisie
             </p>
           </div>
           {report && !loading && (
@@ -694,13 +351,8 @@ export function Dashboard() {
         </div>
         <form
           onSubmit={load}
-          className="-mx-5 grid grid-cols-2 items-end gap-3 border-y border-[#dfe3e8] bg-white px-5 py-4 sm:mx-0 sm:gap-4 sm:px-5 sm:py-5 2xl:py-4 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:px-6 [&>*:first-child]:col-span-2 [&>*:last-child]:col-span-2 lg:[&>*:first-child]:col-span-1 lg:[&>*:last-child]:col-span-1"
+          className="-mx-5 grid grid-cols-2 items-end gap-3 border-y border-[#dfe3e8] bg-white px-5 py-4 sm:mx-0 sm:gap-4 sm:px-5 sm:py-5 2xl:py-4 lg:grid-cols-[minmax(0,260px)_minmax(0,260px)_auto] lg:justify-start lg:px-6 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1"
         >
-          <AccountSelect
-            accounts={accounts}
-            value={accountId}
-            onChange={setAccountId}
-          />
           <DateField
             label="Date de début"
             value={start}
@@ -741,12 +393,8 @@ export function Dashboard() {
             <div className="mx-auto mb-4 grid size-12 place-items-center rounded-full bg-[#eef5fa] text-[#238bd0]">
               <Camera size={22} />
             </div>
-            <b>{accountId ? "Aucun rapport chargé" : "Veuillez sélectionner votre compte"}</b>
-            <p className="mt-1">
-              {accountId
-                ? "Choisissez une période puis cliquez sur « Récupérer les statistiques »."
-                : "Choisissez le compte Instagram à analyser, puis la période."}
-            </p>
+            <b>Aucune statistique chargée</b>
+            <p className="mt-1">Choisissez une période puis cliquez sur « Récupérer les statistiques ».</p>
           </Status>
         ) : (
           // Wide screens: main column (KPIs + charts) with a right sidebar
@@ -819,261 +467,7 @@ export function Dashboard() {
             </div>
           </div>
         )}
-      </div>
-      {pendingReports && (
-        <ReportsReadyDialog
-          reports={pendingReports}
-          onLater={() => {
-            try {
-              sessionStorage.setItem(`${REPORTS_POPUP_KEY}:${pendingReports.month}`, "1");
-            } catch {
-              /* Storage unavailable: it will show again next time. */
-            }
-            setPendingReports(null);
-          }}
-        />
-      )}
-      {tokenNotices.length > 0 && (
-        <TokenRefreshToast
-          notices={tokenNotices}
-          onClose={dismissTokenNotices}
-        />
-      )}
-    </main>
-  );
-}
-
-function ReportsReadyDialog({ reports, onLater }: { reports: PendingReports; onLater: () => void }) {
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onLater();
-    };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [onLater]);
-  const month = reports.label.toLowerCase();
-  const stats = [
-    { value: reports.ready, label: reports.ready > 1 ? "Prêts" : "Prêt", color: "#178153" },
-    { value: reports.toCheck, label: "À vérifier", color: "#b26a00" },
-    { value: reports.errors, label: reports.errors > 1 ? "Erreurs" : "Erreur", color: "#a82c35" },
-  ];
-  return (
-    // Closed only with the cross, "Later" or Escape: a click beside it does nothing.
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[#172033]/45 p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="reports-ready-title" className="relative w-full max-w-md overflow-hidden rounded-[8px] bg-white shadow-2xl">
-        <div className="h-1 bg-[#45a7ee]" />
-        <button
-          type="button"
-          onClick={onLater}
-          aria-label="Fermer"
-          className="absolute right-3 top-4 grid size-9 place-items-center text-[#687386] hover:bg-[#f1f3f5] hover:text-[#172033]"
-        >
-          <X size={19} />
-        </button>
-        <div className="p-6 sm:p-7">
-          <div className="grid size-12 place-items-center rounded-full bg-[#eef5fa] text-[#238bd0]">
-            <Send size={22} />
-          </div>
-          <h2 id="reports-ready-title" className="mt-4 text-xl font-bold">
-            {reports.total > 1 ? `Vos ${reports.total} rapports` : "Votre rapport"} de {month}{" "}
-            {reports.total > 1 ? "sont prêts" : "est prêt"}
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-[#5b6472]">
-            {reports.total > 1 ? "Relisez-les puis envoyez-les" : "Relisez-le puis envoyez-le"} à vos clients. Rien n’est
-            parti sans votre validation.
-          </p>
-          <div className="mt-5 grid grid-cols-3 gap-2">
-            {stats.map((stat) => (
-              <div key={stat.label} className="rounded-[6px] border border-[#e5e9ef] bg-[#fafbfc] px-2 py-3 text-center">
-                <div className="text-2xl font-bold" style={{ color: stat.value ? stat.color : "#a3abb8" }}>
-                  {stat.value}
-                </div>
-                <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#687386]">{stat.label}</div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={onLater}
-              className="h-11 px-4 text-sm font-semibold text-[#536074] hover:bg-[#f1f3f5]"
-            >
-              Plus tard
-            </button>
-            <Link
-              href="/envois"
-              autoFocus
-              className="flex h-11 items-center justify-center gap-2 bg-[#172033] px-5 text-sm font-semibold text-white hover:bg-[#273550]"
-            >
-              Voir les rapports
-              <ArrowRight size={16} />
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TokenRefreshToast({
-  notices,
-  onClose,
-}: {
-  notices: TokenRefreshNotice[];
-  onClose: () => void;
-}) {
-  return (
-    <div
-      role="status"
-      className="fixed inset-x-4 bottom-4 z-50 border border-[#cfe8d8] bg-white p-4 shadow-lg sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[320px]"
-    >
-      <div className="flex items-start gap-3">
-        <div className="grid size-8 shrink-0 place-items-center rounded-full bg-[#e7f6ec] text-[#1f8a4c]">
-          <KeyRound size={16} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold">
-            {notices.length > 1
-              ? "Tokens Instagram renouvelés"
-              : "Token Instagram renouvelé"}
-          </p>
-          <ul className="mt-1 space-y-1 text-sm text-[#5b6472]">
-            {notices.map((notice) => (
-              <li key={notice.id}>
-                <span className="font-semibold text-[#172033]">
-                  @{notice.username}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <button
-          onClick={onClose}
-          aria-label="Fermer"
-          className="grid size-7 shrink-0 place-items-center text-[#7a8494] hover:text-[#172033]"
-        >
-          <X size={16} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ManagedAccountCard({
-  account,
-  onEmailChange,
-  onDelete,
-}: {
-  account: ManagedAccount;
-  onEmailChange: (id: string, email: string) => Promise<void>;
-  onDelete: () => Promise<void>;
-}) {
-  const [editing, setEditing] = useState(!account.clientEmail);
-  const [email, setEmail] = useState(account.clientEmail ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  async function save() {
-    setSaving(true);
-    setError("");
-    try {
-      await onEmailChange(account.id, email);
-      setEditing(false);
-    } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : "Impossible de modifier l’adresse.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <article className="rounded-[6px] border border-[#dfe3e8] bg-[#fafbfc] p-4">
-      <div className="flex items-start gap-3">
-        <div className="grid size-10 shrink-0 place-items-center rounded-full bg-[#f7e9f0] text-[#c52b72]">
-          <Camera size={18} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <b className="block truncate text-sm">@{account.username}</b>
-          <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#178153]">
-            <Check size={12} />
-            Token sécurisé
-          </span>
-        </div>
-        <button
-          type="button"
-          title="Supprimer"
-          aria-label={`Supprimer @${account.username}`}
-          className="grid size-8 shrink-0 place-items-center text-[#a82c35] hover:bg-red-50"
-          onClick={onDelete}
-        >
-          <Trash2 size={16} />
-        </button>
-      </div>
-      <div className="mt-4 border-t border-[#e5e9ef] pt-3">
-        {editing ? (
-          <div>
-            <label className="text-[11px] font-semibold uppercase text-[#687386]">
-              E-mail des rapports
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="mt-2 h-9 w-full border border-[#cfd5dd] bg-white px-3 text-sm font-normal normal-case text-[#172033] outline-none focus:border-[#238bd0]"
-                placeholder="client@entreprise.fr"
-              />
-            </label>
-            <div className="mt-2 flex justify-end gap-2">
-              {account.clientEmail && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail(account.clientEmail ?? "");
-                    setEditing(false);
-                    setError("");
-                  }}
-                  className="h-8 px-3 text-xs font-semibold text-[#687386] hover:bg-[#eef1f4]"
-                >
-                  Annuler
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={save}
-                disabled={saving || !email}
-                className="flex h-8 items-center gap-1.5 bg-[#172033] px-3 text-xs font-semibold text-white disabled:opacity-50"
-              >
-                {saving ? (
-                  <LoaderCircle size={13} className="animate-spin" />
-                ) : (
-                  <Check size={13} />
-                )}
-                Enregistrer
-              </button>
-            </div>
-            {error && <p className="mt-2 text-xs text-[#a82c35]">{error}</p>}
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Mail size={15} className="shrink-0 text-[#687386]" />
-            <span className="min-w-0 flex-1 truncate text-sm text-[#384456]">
-              {account.clientEmail}
-            </span>
-            <button
-              type="button"
-              title="Modifier l’adresse"
-              onClick={() => setEditing(true)}
-              className="grid size-8 shrink-0 place-items-center text-[#536074] hover:bg-[#eef1f4]"
-            >
-              <Pencil size={14} />
-            </button>
-          </div>
-        )}
-      </div>
-    </article>
+    </>
   );
 }
 
@@ -1593,100 +987,6 @@ function InfoPopover({
           className="absolute left-1/2 top-6 z-20 w-[min(310px,calc(100vw-64px))] -translate-x-1/2 border border-[#d5dbe3] bg-white p-4 text-sm font-normal leading-5 text-[#384456] shadow-lg"
         >
           {description}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function AccountSelect({
-  accounts,
-  value,
-  onChange,
-}: {
-  accounts: ManagedAccount[];
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
-  const selected = accounts.find((account) => account.id === value);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
-      if (!container.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
-
-  return (
-    <div ref={container} className="relative">
-      <span className="mb-2 block text-xs font-semibold uppercase text-[#687386]">
-        Compte Instagram
-      </span>
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-        className={`flex h-11 w-full items-center gap-3 border bg-white px-2 text-left outline-none ${open ? "border-[#238bd0] ring-1 ring-[#238bd0]" : "border-[#cfd5dd]"}`}
-      >
-        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#f7e9f0] text-[#c52b72]">
-          <Camera size={15} />
-        </span>
-        <span
-          className={`min-w-0 flex-1 truncate text-sm ${selected ? "font-medium text-[#172033]" : "text-[#7b8493]"}`}
-        >
-          {selected ? `@${selected.username}` : "Sélectionnez votre compte"}
-        </span>
-        <ChevronDown
-          size={17}
-          className={`shrink-0 text-[#687386] transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </button>
-      {open && (
-        <div
-          role="listbox"
-          className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-[4px] border border-[#cfd5dd] bg-white p-1 shadow-[0_12px_30px_rgba(23,32,51,0.16)]"
-        >
-          {accounts.length ? (
-            accounts.map((account) => (
-              <button
-                key={account.id}
-                type="button"
-                role="option"
-                aria-selected={account.id === value}
-                onClick={() => {
-                  onChange(account.id);
-                  setOpen(false);
-                }}
-                className={`flex w-full items-center gap-3 rounded-[3px] px-3 py-2.5 text-left text-sm ${account.id === value ? "bg-[#eef5fa] font-semibold text-[#172033]" : "hover:bg-[#f5f7f9]"}`}
-              >
-                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#f7e9f0] text-[#c52b72]">
-                  <Camera size={14} />
-                </span>
-                <span className="min-w-0 flex-1 truncate">
-                  @{account.username}
-                </span>
-                {account.id === value && (
-                  <Check size={16} className="text-[#178153]" />
-                )}
-              </button>
-            ))
-          ) : (
-            <div className="px-3 py-4 text-center text-sm text-[#687386]">
-              Aucun compte configuré
-            </div>
-          )}
         </div>
       )}
     </div>

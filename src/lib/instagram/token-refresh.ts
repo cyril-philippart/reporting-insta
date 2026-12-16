@@ -1,4 +1,5 @@
 import { listTokenRefreshCandidates, recordTokenRefresh } from "../accounts/store";
+import { isDemoAccount } from "../demo/accounts";
 
 /**
  * Long-lived Instagram tokens expire 60 days after they were issued or last refreshed.
@@ -36,7 +37,7 @@ export function refreshDueTokens(): Promise<void> {
   running ??= (async () => {
     try {
       for (const account of listTokenRefreshCandidates()) {
-        if (!isRefreshDue(account.issuedAt)) continue;
+        if (isDemoAccount(account.id) || !isRefreshDue(account.issuedAt)) continue;
         try {
           const refreshed = await refreshToken(account.token);
           recordTokenRefresh(account.id, refreshed.token, refreshed.expiresAt);
