@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Camera, Check, FlaskConical, LoaderCircle, Mail, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, Camera, Check, CircleAlert, CircleCheck, FlaskConical, KeyRound, LoaderCircle, Mail, Pencil, Plus, Trash2, X } from "lucide-react";
 import { apiFetch } from "./api-fetch";
 import { useShell, type ManagedAccount } from "./app-shell";
 
@@ -9,6 +9,25 @@ import { useShell, type ManagedAccount } from "./app-shell";
 export function AccountSettings() {
   const { accounts, ready, refreshAccounts } = useShell();
   const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Back from Instagram: /parametres?instagram=connected&username=… or ?instagram=error&message=…
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("instagram");
+    if (!result) return;
+    const timer = window.setTimeout(() => {
+      // Cleared here, not before: React runs this effect twice in development.
+      window.history.replaceState(null, "", window.location.pathname);
+      setNotice(
+        result === "connected"
+          ? { ok: true, text: `@${params.get("username") ?? "compte"} est connecté. Ses statistiques arrivent dans un instant.` }
+          : { ok: false, text: params.get("message") ?? "Le compte n’a pas pu être connecté." },
+      );
+      if (result === "connected") void refreshAccounts();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshAccounts]);
 
   async function updateEmail(id: string, value: string) {
     const response = await apiFetch("/api/accounts", {
@@ -44,6 +63,20 @@ export function AccountSettings() {
           Ajouter un compte
         </button>
       </div>
+      {notice && (
+        <div
+          role="status"
+          className={`mb-4 flex items-start gap-3 border px-4 py-3 text-sm ${
+            notice.ok ? "border-[#b7e0c6] bg-[#eef8f2] text-[#1f6b41]" : "border-[#f3c9bf] bg-[#fdf1ee] text-[#a82c35]"
+          }`}
+        >
+          {notice.ok ? <CircleCheck size={18} className="mt-px shrink-0" /> : <CircleAlert size={18} className="mt-px shrink-0" />}
+          <span className="flex-1">{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Fermer le message" className="shrink-0 opacity-70 hover:opacity-100">
+            <X size={16} />
+          </button>
+        </div>
+      )}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {!ready ? (
           <div className="grid min-h-40 place-items-center border border-[#dfe3e8] bg-white md:col-span-2 xl:col-span-3">
@@ -136,8 +169,13 @@ function DemoAccounts({ hasDemo }: { hasDemo: boolean }) {
   );
 }
 
-/** Closed with the cross, "Annuler" or Escape: a click beside it does nothing (a token may be half pasted). */
+/**
+ * Connecting through Instagram is the normal way: the account owner signs in on instagram.com and
+ * accepts the permissions. Pasting a token stays available as a fallback.
+ * Closed with the cross, "Annuler" or Escape: a click beside it does nothing (a token may be half pasted).
+ */
 function AddAccountDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => Promise<void> }) {
+  const [mode, setMode] = useState<"instagram" | "token">("instagram");
   const [token, setToken] = useState("");
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
@@ -155,6 +193,13 @@ function AddAccountDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
     event.preventDefault();
     setError("");
     setLoading(true);
+    if (mode === "instagram") {
+      // The server remembers the address, then hands over to Instagram's sign-in page: a full page
+      // load through an API route, not a Next.js page, so the router cannot do it.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign(`/api/instagram/connect?${new URLSearchParams({ email })}`);
+      return;
+    }
     try {
       const response = await apiFetch("/api/accounts", {
         method: "POST",
@@ -179,7 +224,9 @@ function AddAccountDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
               Ajouter un compte
             </h2>
             <p className="mt-1 text-sm text-[#687386]">
-              Le token est vérifié auprès de Meta, puis chiffré : il ne sera jamais réaffiché.
+              {mode === "instagram"
+                ? "Vous serez redirigé vers Instagram pour vous connecter au compte et autoriser CYNES Reporting."
+                : "Le token est vérifié auprès de Meta, puis chiffré : il ne sera jamais réaffiché."}
             </p>
           </div>
           <button
@@ -208,18 +255,20 @@ function AddAccountDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
               />
             </span>
           </label>
-          <label className="text-xs font-semibold uppercase text-[#687386]">
-            Token Instagram
-            <input
-              type="password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              className="mt-2 h-10 w-full border border-[#cfd5dd] px-3 text-sm font-normal normal-case text-[#172033] outline-none focus:border-[#238bd0]"
-              placeholder="Token d’accès Instagram"
-              autoComplete="new-password"
-              required
-            />
-          </label>
+          {mode === "token" && (
+            <label className="text-xs font-semibold uppercase text-[#687386]">
+              Token Instagram
+              <input
+                type="password"
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+                className="mt-2 h-10 w-full border border-[#cfd5dd] px-3 text-sm font-normal normal-case text-[#172033] outline-none focus:border-[#238bd0]"
+                placeholder="Token d’accès Instagram"
+                autoComplete="new-password"
+                required
+              />
+            </label>
+          )}
           {error && <p className="text-sm text-[#a82c35]">{error}</p>}
           <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
             <button
@@ -234,10 +283,31 @@ function AddAccountDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
               disabled={loading}
               className="flex h-10 items-center justify-center gap-2 bg-[#172033] px-5 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-60"
             >
-              {loading ? <LoaderCircle className="animate-spin" size={16} /> : <Plus size={16} />}
-              {loading ? "Vérification…" : "Ajouter"}
+              {loading ? <LoaderCircle className="animate-spin" size={16} /> : mode === "instagram" ? <Camera size={16} /> : <Plus size={16} />}
+              {mode === "instagram" ? (loading ? "Redirection…" : "Se connecter avec Instagram") : loading ? "Vérification…" : "Ajouter"}
             </button>
           </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              setMode(mode === "instagram" ? "token" : "instagram");
+              setError("");
+            }}
+            className="flex items-center justify-center gap-1.5 border-t border-[#e5e9ef] pt-4 text-xs font-semibold text-[#536074] hover:text-[#172033] disabled:opacity-50"
+          >
+            {mode === "instagram" ? (
+              <>
+                <KeyRound size={14} />
+                J’ai déjà un token : le coller à la place
+              </>
+            ) : (
+              <>
+                <ArrowRight size={14} />
+                Revenir à la connexion avec Instagram
+              </>
+            )}
+          </button>
         </form>
       </div>
     </div>

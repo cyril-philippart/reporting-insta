@@ -8,6 +8,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ### Added
 
+- Bouton « Se connecter avec Instagram » dans « Ajouter un compte » : connexion officielle Instagram (Instagram Business Login) avec les autorisations profil, statistiques et commentaires, échange du code contre un token de 60 jours et première actualisation du compte. Nouveaux réglages `INSTAGRAM_APP_ID` et `INSTAGRAM_APP_SECRET`. Coller un token reste possible.
 - Page publique « Politique de confidentialité » (`/confidentialite`), lisible sans connexion, demandée par Meta pour la validation de l’application. Les pages de l’outil passent dans un groupe de routes `(app)` (adresses inchangées). Supprimer un compte efface désormais aussi ses rapports, son historique mensuel et ses alertes.
 - Mode de simulation locale pour tester le parcours d’envoi sans expédier d’e-mail.
 - Copie interne invisible envoyée séparément avec un objet dédié.
