@@ -23,9 +23,16 @@ export function oauthConfig() {
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
-/** Must match, character for character, one of the redirect URIs declared in the Meta dashboard. */
+const PRODUCTION_URL = "https://reporting-insta.cynes.fr";
+
+/**
+ * Must match, character for character, one of the redirect URIs declared in the Meta dashboard.
+ * Behind the proxy the server sees itself as 0.0.0.0:3000, so production never uses the request's
+ * address: APP_URL, or the public address the rest of the app also defaults to.
+ */
 export function redirectUri(requestUrl: string) {
-  const base = (process.env.APP_URL || new URL(requestUrl).origin).replace(/\/$/, "");
+  const fallback = process.env.NODE_ENV === "production" ? PRODUCTION_URL : new URL(requestUrl).origin;
+  const base = (process.env.APP_URL || fallback).replace(/\/$/, "");
   return `${base}${CALLBACK_PATH}`;
 }
 

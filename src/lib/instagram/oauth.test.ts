@@ -29,6 +29,14 @@ describe("connexion Instagram", () => {
     );
   });
 
+  it("n’utilise jamais l’adresse interne du serveur en production", () => {
+    vi.stubEnv("APP_URL", "");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(redirectUri("https://0.0.0.0:3000/api/instagram/connect?email=a")).toBe(
+      "https://reporting-insta.cynes.fr/api/instagram/connect/callback",
+    );
+  });
+
   it("échange le code (réponse emballée dans data) contre un token de 60 jours", async () => {
     vi.stubEnv("INSTAGRAM_APP_ID", "123");
     vi.stubEnv("INSTAGRAM_APP_SECRET", "secret");
