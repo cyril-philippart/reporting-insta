@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth/session";
+import { requireAdmin } from "@/lib/auth/access";
 import { isReportData } from "@/lib/pdf/generate";
 import { EMAIL_PATTERN, EmailConfigurationError, sendReportEmail } from "@/lib/email/report-mail";
 
 export async function POST(request: Request) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
+  const access = await requireAdmin();
+  if (access.response) return access.response;
   try {
     const payload = await request.json() as Record<string, unknown>;
     const report = payload.report;

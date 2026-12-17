@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, Camera, Check, CircleAlert, CircleCheck, FlaskConical, KeyRound, LoaderCircle, Mail, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, Camera, Check, CircleAlert, CircleCheck, Copy, FlaskConical, KeyRound, LoaderCircle, Mail, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { apiFetch } from "./api-fetch";
 import { useShell, type ManagedAccount } from "./app-shell";
 
 /** Instagram accounts followed by the agency, with the address their monthly report goes to. */
 export function AccountSettings() {
-  const { accounts, ready, refreshAccounts } = useShell();
+  const { accounts, ready, refreshAccounts, role } = useShell();
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -92,11 +92,13 @@ export function AccountSettings() {
           </div>
         )}
       </div>
-      {process.env.NODE_ENV !== "production" && ready && (
+      {role === "admin" && ready && <ReviewerAccessPanel />}
+      {role === "admin" && process.env.NODE_ENV !== "production" && ready && (
         <DemoAccounts hasDemo={accounts.some((account) => account.id.startsWith("demo_"))} />
       )}
       {adding && (
         <AddAccountDialog
+          allowToken={role === "admin"}
           onClose={() => setAdding(false)}
           onAdded={async () => {
             setAdding(false);
@@ -105,6 +107,129 @@ export function AccountSettings() {
         />
       )}
     </>
+  );
+}
+
+type ReviewerAccess = { createdAt: string } | null;
+
+/**
+ * A separate password for Meta's App Review team: it only sees the test accounts it connects itself,
+ * and can neither send e-mails nor see the agency's clients. Delete it once the review is over.
+ */
+function ReviewerAccessPanel() {
+  const [access, setAccess] = useState<ReviewerAccess | undefined>(undefined);
+  const [password, setPassword] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    apiFetch("/api/reviewer-access")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
+      .then((data: { access: ReviewerAccess }) => setAccess(data.access))
+      .catch(() => setError("Impossible de lire l’accès examinateur."));
+  }, []);
+
+  async function create() {
+    if (access && !confirm("Générer un nouveau mot de passe ?\n\nL’ancien ne fonctionnera plus et les examinateurs connectés seront déconnectés.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await apiFetch("/api/reviewer-access", { method: "POST" });
+      if (!response.ok) throw new Error();
+      const data = (await response.json()) as { password: string; createdAt: string };
+      setAccess({ createdAt: data.createdAt });
+      setPassword(data.password);
+      setCopied(false);
+    } catch {
+      setError("Impossible de créer l’accès examinateur.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!confirm("Supprimer l’accès examinateur ?\n\nLes examinateurs connectés seront déconnectés. Leurs comptes de test restent ici jusqu’à ce que vous les supprimiez.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await apiFetch("/api/reviewer-access", { method: "DELETE" });
+      if (!response.ok) throw new Error();
+      setAccess(null);
+      setPassword("");
+    } catch {
+      setError("Impossible de supprimer l’accès examinateur.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(password);
+      setCopied(true);
+    } catch {
+      /* Clipboard unavailable: the password stays on screen to copy by hand. */
+    }
+  }
+
+  return (
+    <div className="mt-8 border border-[#dfe3e8] bg-white p-5">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <ShieldCheck size={16} className="text-[#238bd0]" />
+        Accès examinateur Meta
+        {access && <span className="rounded-full bg-[#eef8f2] px-2 py-0.5 text-[11px] font-medium text-[#1f6b41]">actif</span>}
+      </div>
+      <p className="mt-2 max-w-2xl text-sm text-[#687386]">
+        Un mot de passe séparé à donner à l’équipe de Meta pour l’examen de l’application. Avec lui, on ne voit que les
+        comptes Instagram de test connectés avec cet accès : ni vos clients, ni les rapports, ni l’envoi d’e-mails.
+        Supprimez-le une fois l’examen terminé.
+      </p>
+      {access && (
+        <p className="mt-2 text-xs text-[#687386]">
+          Créé le {new Date(access.createdAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}
+        </p>
+      )}
+      {password && (
+        <div className="mt-4 border border-[#b7e0c6] bg-[#eef8f2] p-3">
+          <p className="text-xs font-semibold text-[#1f6b41]">Copiez-le maintenant : il ne sera plus jamais affiché.</p>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <code className="select-all break-all bg-white px-3 py-2 font-mono text-sm text-[#172033]">{password}</code>
+            <button
+              type="button"
+              onClick={copy}
+              className="flex h-9 items-center justify-center gap-2 border border-[#cfd5dd] bg-white px-3 text-sm font-semibold hover:bg-[#f5f7fa]"
+            >
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copied ? "Copié" : "Copier"}
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <button
+          type="button"
+          disabled={busy || access === undefined}
+          onClick={create}
+          className="flex h-10 items-center justify-center gap-2 border border-[#cfd5dd] px-4 text-sm font-semibold hover:bg-[#f5f7fa] disabled:opacity-60"
+        >
+          {busy ? <LoaderCircle size={16} className="animate-spin" /> : <KeyRound size={16} />}
+          {access ? "Générer un nouveau mot de passe" : "Créer l’accès examinateur"}
+        </button>
+        {access && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={remove}
+            className="flex h-10 items-center justify-center gap-2 border border-[#cfd5dd] px-4 text-sm font-semibold text-[#b42318] hover:bg-[#fef3f2] disabled:opacity-60"
+          >
+            <Trash2 size={16} />
+            Supprimer l’accès
+          </button>
+        )}
+      </div>
+      {error && <p className="mt-3 text-sm text-[#b42318]">{error}</p>}
+    </div>
   );
 }
 
@@ -174,7 +299,7 @@ function DemoAccounts({ hasDemo }: { hasDemo: boolean }) {
  * accepts the permissions. Pasting a token stays available as a fallback.
  * Closed with the cross, "Annuler" or Escape: a click beside it does nothing (a token may be half pasted).
  */
-function AddAccountDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => Promise<void> }) {
+function AddAccountDialog({ allowToken, onClose, onAdded }: { allowToken: boolean; onClose: () => void; onAdded: () => Promise<void> }) {
   const [mode, setMode] = useState<"instagram" | "token">("instagram");
   const [token, setToken] = useState("");
   const [email, setEmail] = useState("");
@@ -287,27 +412,29 @@ function AddAccountDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
               {mode === "instagram" ? (loading ? "Redirection…" : "Se connecter avec Instagram") : loading ? "Vérification…" : "Ajouter"}
             </button>
           </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => {
-              setMode(mode === "instagram" ? "token" : "instagram");
-              setError("");
-            }}
-            className="flex items-center justify-center gap-1.5 border-t border-[#e5e9ef] pt-4 text-xs font-semibold text-[#536074] hover:text-[#172033] disabled:opacity-50"
-          >
-            {mode === "instagram" ? (
-              <>
-                <KeyRound size={14} />
-                J’ai déjà un token : le coller à la place
-              </>
-            ) : (
-              <>
-                <ArrowRight size={14} />
-                Revenir à la connexion avec Instagram
-              </>
-            )}
-          </button>
+          {allowToken && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setMode(mode === "instagram" ? "token" : "instagram");
+                setError("");
+              }}
+              className="flex items-center justify-center gap-1.5 border-t border-[#e5e9ef] pt-4 text-xs font-semibold text-[#536074] hover:text-[#172033] disabled:opacity-50"
+            >
+              {mode === "instagram" ? (
+                <>
+                  <KeyRound size={14} />
+                  J’ai déjà un token : le coller à la place
+                </>
+              ) : (
+                <>
+                  <ArrowRight size={14} />
+                  Revenir à la connexion avec Instagram
+                </>
+              )}
+            </button>
+          )}
         </form>
       </div>
     </div>
@@ -357,6 +484,9 @@ function ManagedAccountCard({
             <Check size={12} />
             Token sécurisé
           </span>
+          {account.reviewer && (
+            <span className="ml-2 rounded-full bg-[#fff4e5] px-2 py-0.5 text-[11px] font-semibold text-[#8a4b00]">Compte de test Meta</span>
+          )}
         </div>
         <button
           type="button"

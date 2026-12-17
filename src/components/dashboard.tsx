@@ -103,7 +103,7 @@ export function Dashboard({ accountId }: { accountId: string }) {
     "Bonjour,\n\nVeuillez trouver ci-joint votre rapport de performances Instagram.\n\nBien cordialement,\nL’équipe CYNES",
   );
   const [emailStatus, setEmailStatus] = useState("");
-  const { accounts } = useShell();
+  const { accounts, role } = useShell();
   const account = accounts.find((item) => item.id === accountId);
   useEffect(
     () => () => {
@@ -312,8 +312,8 @@ export function Dashboard({ accountId }: { accountId: string }) {
             </p>
           </div>
           {report && !loading && (
-            // Mobile: three equal buttons on one row with short labels.
-            <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:gap-3">
+            // Mobile: equal buttons on one row with short labels (no e-mail for Meta's reviewers).
+            <div className={`grid w-full ${role === "admin" ? "grid-cols-3" : "grid-cols-2"} gap-2 sm:flex sm:w-auto sm:flex-wrap sm:gap-3`}>
               <button
                 onClick={previewPdf}
                 disabled={pdfLoading}
@@ -327,14 +327,16 @@ export function Dashboard({ accountId }: { accountId: string }) {
                 <span className="sm:hidden">Aperçu</span>
                 <span className="hidden sm:inline">Aperçu du PDF</span>
               </button>
-              <button
-                onClick={openEmailDialog}
-                className="flex h-10 items-center justify-center gap-1.5 border border-[#bfc7d1] bg-white px-2 text-sm font-semibold hover:bg-[#f5f7f9] sm:gap-2 sm:px-4"
-              >
-                <Mail size={17} />
-                <span className="sm:hidden">E-mail</span>
-                <span className="hidden sm:inline">Envoyer par e-mail</span>
-              </button>
+              {role === "admin" && (
+                <button
+                  onClick={openEmailDialog}
+                  className="flex h-10 items-center justify-center gap-1.5 border border-[#bfc7d1] bg-white px-2 text-sm font-semibold hover:bg-[#f5f7f9] sm:gap-2 sm:px-4"
+                >
+                  <Mail size={17} />
+                  <span className="sm:hidden">E-mail</span>
+                  <span className="hidden sm:inline">Envoyer par e-mail</span>
+                </button>
+              )}
               <button
                 onClick={download}
                 disabled={pdfLoading}

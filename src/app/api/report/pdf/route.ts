@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { generateReportPdf, isReportData } from "@/lib/pdf/generate";
-import { isAuthenticated } from "@/lib/auth/session";
+import { requireSession } from "@/lib/auth/access";
 
 export async function POST(request: Request) {
-  if (!await isAuthenticated()) return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
+  // Open to the reviewers: works only on the report data the browser already has.
+  const access = await requireSession();
+  if (access.response) return access.response;
   try {
     const payload: unknown = await request.json();
     const data = payload && typeof payload === "object" && "report" in payload ? (payload as { report: unknown }).report : payload;

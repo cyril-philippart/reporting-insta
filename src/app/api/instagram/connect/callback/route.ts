@@ -1,8 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { saveAccount, setTokenExpiry } from "@/lib/accounts/store";
+import { isReviewerAccount, saveAccount, setTokenExpiry } from "@/lib/accounts/store";
 import { scanAlerts } from "@/lib/alerts/scan";
+import { unseal } from "@/lib/auth/session";
 import { verifyInstagramToken } from "@/lib/instagram/client";
 import { CALLBACK_PATH, exchangeCode, OAUTH_COOKIE, OAuthError, redirectUri } from "@/lib/instagram/oauth";
 
@@ -24,9 +25,9 @@ export async function GET(request: Request) {
     return response;
   };
 
-  let pending: { state?: string; email?: string } = {};
+  let pending: { state?: string; email?: string; role?: string } = {};
   try {
-    pending = JSON.parse((await cookies()).get(OAUTH_COOKIE)?.value ?? "{}");
+    pending = JSON.parse(unseal((await cookies()).get(OAUTH_COOKIE)?.value ?? "") ?? "{}");
   } catch {
     /* Unreadable cookie: treated as missing. */
   }
@@ -46,7 +47,11 @@ export async function GET(request: Request) {
   try {
     const { token, expiresAt } = await exchangeCode(code, redirect);
     const account = await verifyInstagramToken(token);
-    saveAccount({ instagramUserId: account.id, username: account.username, token, clientEmail: pending.email });
+    const reviewer = pending.role === "reviewer";
+    // A reviewer only adds its own test accounts; it never replaces the token of one the agency follows.
+    if (reviewer && isReviewerAccount(account.id) === false)
+      return finish({ instagram: "error", message: "Ce compte Instagram est déjà suivi par l’agence : utilisez un compte de test." });
+    saveAccount({ instagramUserId: account.id, username: account.username, token, clientEmail: pending.email, reviewer });
     setTokenExpiry(account.id, expiresAt);
     // Fills the overview and alerts of the new account without waiting for the next check.
     void scanAlerts();

@@ -27,7 +27,7 @@ const todayFormat = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "nu
 
 /** Home page: what needs attention today across every client. */
 export function Today() {
-  const { accounts, ready, setAlertSummary } = useShell();
+  const { accounts, ready, role, setAlertSummary } = useShell();
   const [view, setView] = useState<AlertsView | null>(null);
   const [error, setError] = useState("");
   // Set in the browser only: the page is prerendered without a clock.
@@ -77,7 +77,7 @@ export function Today() {
 
   // Monthly reports waiting to be sent.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || role !== "admin") return;
     apiFetch("/api/campaigns")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: CampaignSummary | null) => {
@@ -90,7 +90,7 @@ export function Today() {
       .catch(() => {
         /* The card is informative only. */
       });
-  }, [ready]);
+  }, [ready, role]);
 
   function scan() {
     void load({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "scan" }) });

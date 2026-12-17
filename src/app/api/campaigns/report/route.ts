@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth/session";
+import { requireAdmin } from "@/lib/auth/access";
 import { getCampaignItem, updateDraft } from "@/lib/campaigns/store";
 import { CampaignError, regenerateAnalysis } from "@/lib/campaigns/service";
 import { EMAIL_PATTERN } from "@/lib/email/report-mail";
 import { generateReportPdf } from "@/lib/pdf/generate";
 
-const unauthorized = () => NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
 
 /** PDF of a prepared report, exactly as it will be sent. */
 export async function GET(request: NextRequest) {
-  if (!(await isAuthenticated())) return unauthorized();
+  const access = await requireAdmin();
+  if (access.response) return access.response;
   const month = request.nextUrl.searchParams.get("month") ?? "";
   const accountId = request.nextUrl.searchParams.get("accountId") ?? "";
   const item = getCampaignItem(month, accountId);
@@ -30,7 +30,8 @@ export async function GET(request: NextRequest) {
 
 /** { month, accountId, analysis?, recipient?, subject?, message? } saves edits; { regenerate: true } returns a new AI analysis. */
 export async function PATCH(request: Request) {
-  if (!(await isAuthenticated())) return unauthorized();
+  const access = await requireAdmin();
+  if (access.response) return access.response;
   try {
     const payload = (await request.json()) as Record<string, unknown>;
     const month = String(payload.month ?? "");

@@ -14,6 +14,8 @@ export type InstagramAccount = {
   username: string;
   clientEmail: string | null;
   active: boolean;
+  /** Connected with the Meta reviewers' access: only these are visible to them. */
+  reviewer: boolean;
 };
 let database: DatabaseSync | null = null;
 function db() {
@@ -36,6 +38,7 @@ function db() {
     ["token_refreshed_at", "TEXT"],
     ["token_expires_at", "TEXT"],
     ["token_refresh_notice", "INTEGER NOT NULL DEFAULT 0"],
+    ["reviewer", "INTEGER NOT NULL DEFAULT 0"],
   ] as const)
     if (!columns.some((column) => column.name === name))
       database.exec(`ALTER TABLE instagram_accounts ADD COLUMN ${name} ${type}`);
@@ -74,12 +77,13 @@ function decrypt(value: string) {
 export function listAccounts(): InstagramAccount[] {
   return db()
     .prepare(
-      "SELECT id, instagram_user_id AS instagramUserId, username, client_email AS clientEmail, active FROM instagram_accounts ORDER BY username",
+      "SELECT id, instagram_user_id AS instagramUserId, username, client_email AS clientEmail, active, reviewer FROM instagram_accounts ORDER BY username",
     )
     .all()
     .map((row) => ({
       ...(row as InstagramAccount),
       active: Boolean((row as { active: number }).active),
+      reviewer: Boolean((row as { reviewer: number }).reviewer),
     }));
 }
 export function saveAccount(input: {
@@ -87,12 +91,14 @@ export function saveAccount(input: {
   username: string;
   token: string;
   clientEmail: string;
+  /** Only used when the account is new: an existing account keeps its flag. */
+  reviewer?: boolean;
 }) {
   const id = input.instagramUserId;
   const now = new Date().toISOString();
   db()
     .prepare(
-      `INSERT INTO instagram_accounts (id,instagram_user_id,username,encrypted_token,client_email,active,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?) ON CONFLICT(instagram_user_id) DO UPDATE SET username=excluded.username, encrypted_token=excluded.encrypted_token, client_email=excluded.client_email, active=1, updated_at=excluded.updated_at, token_refreshed_at=NULL, token_expires_at=NULL, token_refresh_notice=0`,
+      `INSERT INTO instagram_accounts (id,instagram_user_id,username,encrypted_token,client_email,active,created_at,updated_at,reviewer) VALUES (?,?,?,?,?,1,?,?,?) ON CONFLICT(instagram_user_id) DO UPDATE SET username=excluded.username, encrypted_token=excluded.encrypted_token, client_email=excluded.client_email, active=1, updated_at=excluded.updated_at, token_refreshed_at=NULL, token_expires_at=NULL, token_refresh_notice=0`,
     )
     .run(
       id,
@@ -102,8 +108,14 @@ export function saveAccount(input: {
       input.clientEmail,
       now,
       now,
+      input.reviewer ? 1 : 0,
     );
   return id;
+}
+/** null when the account does not exist. */
+export function isReviewerAccount(id: string): boolean | null {
+  const row = db().prepare("SELECT reviewer FROM instagram_accounts WHERE id=?").get(id) as { reviewer: number } | undefined;
+  return row ? Boolean(row.reviewer) : null;
 }
 export function updateAccountEmail(id: string, clientEmail: string) {
   db()

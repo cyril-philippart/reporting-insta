@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth/session";
+import { requireAdmin } from "@/lib/auth/access";
 import { listAccounts, saveAccount, setTokenExpiry } from "@/lib/accounts/store";
 import { purgeAccount } from "@/lib/accounts/purge";
 import { isScanRunning, scanAlerts } from "@/lib/alerts/scan";
@@ -11,8 +11,8 @@ import { DEMO_PROFILES, isDemoAccount } from "@/lib/demo/accounts";
  */
 export async function POST(request: Request) {
   if (process.env.NODE_ENV === "production") return NextResponse.json({ error: "Introuvable." }, { status: 404 });
-  if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
+  const access = await requireAdmin();
+  if (access.response) return access.response;
   const { action } = (await request.json().catch(() => ({}))) as { action?: string };
 
   if (action === "add") {

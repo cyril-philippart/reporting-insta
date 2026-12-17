@@ -71,7 +71,8 @@ export function getCampaign(month: string): CampaignView {
   }));
   const known = new Set(items.map((item) => item.accountId));
   const missing = listAccounts()
-    .filter((account) => account.active && !known.has(account.id))
+    // Accounts connected by Meta's reviewers are test accounts, not clients: no monthly report.
+    .filter((account) => account.active && !account.reviewer && !known.has(account.id))
     .map((account) => ({ accountId: account.id, username: account.username, recipient: account.clientEmail }));
   const history = new Map(listCampaignMonths().map((summary) => [summary.month, summary]));
   const months = recentMonths().map((value) => history.get(value) ?? { month: value, total: 0, sent: 0 });
@@ -100,7 +101,7 @@ export function prepareCampaign(month: string, accountIds?: string[]): Promise<v
   assertComplete(month);
   const sent = new Set(listCampaignItems(month).filter((item) => item.status === "sent").map((item) => item.accountId));
   const accounts = listAccounts().filter((account) =>
-    account.active && !sent.has(account.id) && (!accountIds || accountIds.includes(account.id)));
+    account.active && !account.reviewer && !sent.has(account.id) && (!accountIds || accountIds.includes(account.id)));
   if (!accounts.length) throw new CampaignError("Aucun rapport à préparer.");
   const { start, end } = monthPeriod(month);
   return runJob(month, async () => {

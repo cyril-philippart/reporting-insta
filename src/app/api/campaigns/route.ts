@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth/session";
+import { requireAdmin } from "@/lib/auth/access";
 import { CampaignError, getCampaign, prepareCampaign, sendCampaign } from "@/lib/campaigns/service";
 import { recentMonths } from "@/lib/campaigns/months";
 
-const unauthorized = () => NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
 
 function failure(error: unknown) {
   if (error instanceof CampaignError) return NextResponse.json({ error: error.message }, { status: 400 });
@@ -13,7 +12,8 @@ function failure(error: unknown) {
 
 /** The month's reports (defaults to the last complete month). */
 export async function GET(request: NextRequest) {
-  if (!(await isAuthenticated())) return unauthorized();
+  const access = await requireAdmin();
+  if (access.response) return access.response;
   try {
     return NextResponse.json(getCampaign(request.nextUrl.searchParams.get("month") || recentMonths(1)[0]));
   } catch (error) {
@@ -23,7 +23,8 @@ export async function GET(request: NextRequest) {
 
 /** { month, action: "prepare" | "send", accountIds? }: starts a background job, then poll GET. */
 export async function POST(request: Request) {
-  if (!(await isAuthenticated())) return unauthorized();
+  const access = await requireAdmin();
+  if (access.response) return access.response;
   try {
     const { month, action, accountIds } = (await request.json()) as { month?: unknown; action?: unknown; accountIds?: unknown };
     const ids = Array.isArray(accountIds) ? accountIds.map(String) : undefined;

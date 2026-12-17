@@ -23,7 +23,8 @@ import {
 import { apiFetch, UNAUTHORIZED_EVENT } from "./api-fetch";
 import { formatPeriodLabel } from "@/lib/reporting/dates";
 
-export type ManagedAccount = { id: string; username: string; clientEmail: string | null };
+export type ManagedAccount = { id: string; username: string; clientEmail: string | null; reviewer?: boolean };
+export type Role = "admin" | "reviewer";
 type AlertSummary = Array<{ accountId: string; tone: string }>;
 
 type ShellContextValue = {
@@ -31,6 +32,8 @@ type ShellContextValue = {
   /** False until the session and the client list are known: pages wait before showing an empty state. */
   ready: boolean;
   refreshAccounts: () => Promise<void>;
+  /** "reviewer": Meta's App Review access, limited to its own test accounts and without e-mails or campaigns. */
+  role: Role;
   /** Pages that load alerts pass them on, to keep the badges in step. */
   setAlertSummary: (alerts: AlertSummary) => void;
 };
@@ -61,18 +64,19 @@ function accountIdFrom(pathname: string) {
 }
 
 /** Agency mode works across every account; account mode is about one client. */
-function navItems(pathname: string, counts: Record<string, number>): NavItem[] {
+function navItems(pathname: string, counts: Record<string, number>, role: Role): NavItem[] {
   const accountId = accountIdFrom(pathname);
+  const reports = role === "admin";
   if (!accountId)
     return [
       { href: "/", label: "Accueil", short: "Accueil", icon: House, badge: counts.total, exact: true },
-      { href: "/envois", label: "Rapports", short: "Rapports", icon: FileText },
+      ...(reports ? [{ href: "/envois", label: "Rapports", short: "Rapports", icon: FileText }] : []),
     ];
   const base = `/comptes/${encodeURIComponent(accountId)}`;
   return [
     { href: base, label: "Vue d’ensemble", short: "Aperçu", icon: LayoutDashboard, badge: counts[accountId], exact: true },
     { href: `${base}/statistiques`, label: "Statistiques", short: "Stats", icon: BarChart3 },
-    { href: `${base}/rapports`, label: "Rapports", short: "Rapports", icon: FileText },
+    ...(reports ? [{ href: `${base}/rapports`, label: "Rapports", short: "Rapports", icon: FileText }] : []),
   ];
 }
 
@@ -97,17 +101,19 @@ const REPORTS_POPUP_KEY = "cynes-reporting:reports-popup-later";
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [role, setRole] = useState<Role>("admin");
   const [accounts, setAccounts] = useState<ManagedAccount[]>([]);
   const [alerts, setAlerts] = useState<AlertSummary>([]);
   const [tokenNotices, setTokenNotices] = useState<TokenRefreshNotice[]>([]);
   const [pendingReports, setPendingReports] = useState<PendingReports | null>(null);
 
   const refreshAccounts = useCallback(async () => {
-    const response = await apiFetch("/api/accounts");
-    if (response.status === 401) {
+    const [session, response] = await Promise.all([apiFetch("/api/auth/session"), apiFetch("/api/accounts")]);
+    if (session.status === 401 || response.status === 401) {
       setAuthenticated(false);
       return;
     }
+    setRole(((await session.json()) as { role: Role }).role);
     setAccounts(await response.json());
     setAuthenticated(true);
   }, []);
@@ -139,18 +145,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Tokens renewed in the background since the last visit (see lib/instagram/token-refresh).
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || role !== "admin") return;
     apiFetch("/api/accounts/token-refresh")
       .then((r) => (r.ok ? r.json() : []))
       .then((data: TokenRefreshNotice[]) => setTokenNotices(data))
       .catch(() => {
         /* The notice is informative only. */
       });
-  }, [authenticated]);
+  }, [authenticated, role]);
 
   // Monthly reports prepared (on the 2nd, or by hand) but not all sent yet: point to the sending page.
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || role !== "admin") return;
     apiFetch("/api/campaigns")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: CampaignSummary | null) => {
@@ -177,7 +183,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .catch(() => {
         /* The popup is informative only. */
       });
-  }, [authenticated]);
+  }, [authenticated, role]);
 
   const counts = useMemo(() => {
     const result: Record<string, number> = { total: 0 };
@@ -211,7 +217,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (authenticated === false) return <LoginScreen onLoggedIn={refreshAccounts} />;
 
-  const context: ShellContextValue = { accounts, ready: authenticated === true, refreshAccounts, setAlertSummary: setAlerts };
+  const context: ShellContextValue = { accounts, ready: authenticated === true, refreshAccounts, role, setAlertSummary: setAlerts };
 
   return (
     <ShellContext.Provider value={context}>
@@ -219,8 +225,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Large screens: fixed sidebar. */}
         <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[#dfe3e8] bg-white lg:flex">
           <Brand className="px-5 pb-4 pt-5" />
+          {role === "reviewer" && <ReviewerBadge className="mx-3 mb-3" />}
           <Suspense fallback={<div className="mx-3 h-12 rounded-[6px] border border-[#dfe3e8]" />}>
-            <Sidebar accounts={accounts} counts={counts} />
+            <Sidebar accounts={accounts} counts={counts} role={role} />
           </Suspense>
         </aside>
 
@@ -236,7 +243,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
 
         <Suspense fallback={null}>
-          <MobileTabs counts={counts} />
+          <MobileTabs counts={counts} role={role} />
         </Suspense>
       </div>
 
@@ -290,9 +297,25 @@ function MobileHeader({ accounts, counts }: { accounts: ManagedAccount[]; counts
   );
 }
 
-function Sidebar({ accounts, counts }: { accounts: ManagedAccount[]; counts: Record<string, number> }) {
+/** Meta's reviewers see which access they are using, and can sign out (the agency has no such button). */
+function ReviewerBadge({ className }: { className: string }) {
+  return (
+    <div className={`flex items-center justify-between gap-2 rounded-[6px] bg-[#fff4e5] px-3 py-2 text-xs font-semibold text-[#8a4b00] ${className}`}>
+      <span>Meta App Review access</span>
+      <button
+        type="button"
+        onClick={() => void fetch("/api/auth/session", { method: "DELETE" }).then(() => window.location.reload())}
+        className="underline hover:no-underline"
+      >
+        Log out
+      </button>
+    </div>
+  );
+}
+
+function Sidebar({ accounts, counts, role }: { accounts: ManagedAccount[]; counts: Record<string, number>; role: Role }) {
   const pathname = usePathname();
-  const items = navItems(pathname, counts);
+  const items = navItems(pathname, counts, role);
   return (
     <>
       {accountIdFrom(pathname) !== null && (
@@ -334,9 +357,9 @@ function SidebarLink({ item, active }: { item: NavItem; active: boolean }) {
   );
 }
 
-function MobileTabs({ counts }: { counts: Record<string, number> }) {
+function MobileTabs({ counts, role }: { counts: Record<string, number>; role: Role }) {
   const pathname = usePathname();
-  const items = [...navItems(pathname, counts), SETTINGS];
+  const items = [...navItems(pathname, counts, role), SETTINGS];
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 grid border-t border-[#dfe3e8] bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"

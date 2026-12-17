@@ -1,21 +1,22 @@
 import { NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth/session";
+import { requireAccount, requireAdmin, requireSession, visibleAccounts } from "@/lib/auth/access";
 import { purgeAccount } from "@/lib/accounts/purge";
 import {
-  listAccounts,
   saveAccount,
   updateAccountEmail,
 } from "@/lib/accounts/store";
 import { verifyInstagramToken } from "@/lib/instagram/client";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The accounts the user may see: all for the agency, the ones they connected for a reviewer. */
 export async function GET() {
-  if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
-  return NextResponse.json(listAccounts());
+  const access = await requireSession();
+  if (access.response) return access.response;
+  return NextResponse.json(visibleAccounts(access.role));
 }
+/** Pasting a token: agency only (reviewers connect through Instagram). */
 export async function POST(request: Request) {
-  if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
+  const access = await requireAdmin();
+  if (access.response) return access.response;
   try {
     const { token, email } = await request.json();
     const value = String(token ?? "").trim();
@@ -47,9 +48,9 @@ export async function POST(request: Request) {
   }
 }
 export async function PATCH(request: Request) {
-  if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   const { id, email } = await request.json();
+  const access = await requireAccount(String(id));
+  if (access.response) return access.response;
   const clientEmail = String(email ?? "")
     .trim()
     .toLowerCase();
@@ -62,9 +63,9 @@ export async function PATCH(request: Request) {
   return NextResponse.json({ ok: true });
 }
 export async function DELETE(request: Request) {
-  if (!(await isAuthenticated()))
-    return NextResponse.json({ error: "Votre session a expiré : reconnectez-vous." }, { status: 401 });
   const { id } = await request.json();
+  const access = await requireAccount(String(id));
+  if (access.response) return access.response;
   purgeAccount(String(id));
   return NextResponse.json({ ok: true });
 }
