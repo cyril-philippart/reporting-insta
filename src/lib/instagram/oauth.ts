@@ -4,12 +4,12 @@
  * 60-day token. https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login
  */
 
-/** Asked at each connection. Publishing and messages will be added with those features. */
-export const INSTAGRAM_SCOPES = [
-  "instagram_business_basic",
-  "instagram_business_manage_insights",
-  "instagram_business_manage_comments",
-] as const;
+/**
+ * Asked at each connection: only what Meta's App Review has approved, or a live app refuses the
+ * sign-in of anyone without a role on it. instagram_business_manage_comments comes back with the
+ * comment inbox, once the app is live (in development mode the API returns no comments at all).
+ */
+export const INSTAGRAM_SCOPES = ["instagram_business_basic", "instagram_business_manage_insights"] as const;
 
 export const OAUTH_COOKIE = "cynes_ig_oauth";
 export const CALLBACK_PATH = "/api/instagram/connect/callback";

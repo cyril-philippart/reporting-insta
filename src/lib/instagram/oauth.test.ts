@@ -13,9 +13,7 @@ describe("connexion Instagram", () => {
     expect(url.searchParams.get("client_id")).toBe("123");
     expect(url.searchParams.get("response_type")).toBe("code");
     expect(url.searchParams.get("state")).toBe("etat");
-    expect(url.searchParams.get("scope")).toBe(
-      "instagram_business_basic,instagram_business_manage_insights,instagram_business_manage_comments",
-    );
+    expect(url.searchParams.get("scope")).toBe("instagram_business_basic,instagram_business_manage_insights");
   });
 
   it("utilise APP_URL pour l’adresse de retour, sinon l’adresse de la requête", () => {
