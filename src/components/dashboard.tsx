@@ -31,7 +31,7 @@ import {
   type ReportData,
   type TopContent,
 } from "@/lib/reporting/types";
-import { formatDayMonth, formatPeriodLabel, formatPeriodShort } from "@/lib/reporting/dates";
+import { followersCaption, formatPeriodLabel, formatPeriodShort } from "@/lib/reporting/dates";
 import {
   ENGAGEMENT_DESCRIPTION,
   formatPercent,
@@ -39,6 +39,7 @@ import {
   getEngagement,
 } from "@/lib/reporting/statistics";
 import { ViewsChart } from "./views-chart";
+import { AccountTitle } from "./account-avatar";
 import { apiFetch } from "./api-fetch";
 import { useShell } from "./app-shell";
 import { PdfPreviewDialog } from "./pdf-preview-dialog";
@@ -81,14 +82,35 @@ async function fetchReport(
   return payload as ReportData;
 }
 
+/** How long the figures already shown are reused when coming back to the page. */
+const REPORT_TTL = 15 * 60_000;
+
+/**
+ * The last figures shown for each account, kept in the browser for this session: leaving the
+ * page and coming back shows them again without calling Instagram. The period form reloads.
+ */
+const lastReports = new Map<
+  string,
+  { start: string; end: string; report: ReportData; at: number }
+>();
+
+function freshReport(accountId: string) {
+  const last = lastReports.get(accountId);
+  return last && Date.now() - last.at < REPORT_TTL ? last : null;
+}
+
 /** Statistics of one account (account mode): the account comes from the URL. */
 export function Dashboard({ accountId }: { accountId: string }) {
   const today = iso(new Date());
-  const [start, setStart] = useState(() =>
-    iso(new Date(Date.now() - 6 * 86_400_000)),
+  const [start, setStart] = useState(
+    () =>
+      freshReport(accountId)?.start ??
+      iso(new Date(Date.now() - 6 * 86_400_000)),
   );
-  const [end, setEnd] = useState(today);
-  const [report, setReport] = useState<ReportData | null>(null);
+  const [end, setEnd] = useState(() => freshReport(accountId)?.end ?? today);
+  const [report, setReport] = useState<ReportData | null>(
+    () => freshReport(accountId)?.report ?? null,
+  );
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -120,7 +142,9 @@ export function Dashboard({ accountId }: { accountId: string }) {
     setLoading(true);
     setError("");
     try {
-      setReport(await fetchReport(start, end, id));
+      const fresh = await fetchReport(start, end, id);
+      lastReports.set(id, { start, end, report: fresh, at: Date.now() });
+      setReport(fresh);
       setAnalysis("");
     } catch (reason) {
       setError(
@@ -133,8 +157,10 @@ export function Dashboard({ accountId }: { accountId: string }) {
     }
   }
 
-  // The account is chosen by opening its page: its figures load right away (last 7 days).
+  // The account is chosen by opening its page: its figures load right away (last 7 days),
+  // unless they were loaded a moment ago (the page hidden and shown again, or opened again).
   useEffect(() => {
+    if (freshReport(accountId)) return;
     const timer = window.setTimeout(() => void loadReport(accountId), 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account.
@@ -303,14 +329,14 @@ export function Dashboard({ accountId }: { accountId: string }) {
           />
         )}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4 2xl:mb-4">
-          <div>
-            <h1 className="text-2xl font-bold sm:text-3xl">
-              Statistiques
-            </h1>
-            <p className="mt-2 text-sm text-[#687386]">
-              {account ? `@${account.username} · ` : ""}Analyse des performances sur la période choisie
-            </p>
-          </div>
+          {account ? (
+            <AccountTitle account={account} title="Statistiques" subtitle="Analyse des performances sur la période choisie" />
+          ) : (
+            <div>
+              <h1 className="text-2xl font-bold sm:text-3xl">Statistiques</h1>
+              <p className="mt-2 text-sm text-[#687386]">Analyse des performances sur la période choisie</p>
+            </div>
+          )}
           {report && !loading && (
             // Mobile: equal buttons on one row with short labels (no e-mail for Meta's reviewers).
             <div className={`grid w-full ${role === "admin" ? "grid-cols-3" : "grid-cols-2"} gap-2 sm:flex sm:w-auto sm:flex-wrap sm:gap-3`}>
@@ -654,14 +680,14 @@ function KpiOverview({ report }: { report: ReportData }) {
             Followers au total
             <InfoPopover
               label="Followers au total"
-              description="Le nombre total de comptes qui suivent actuellement votre compte Instagram. Cette valeur est une photographie au moment de la récupération."
+              description="Le nombre de comptes qui suivaient votre compte Instagram à la fin de la période. Meta ne donnant que le nombre actuel, il est recalculé en retirant les abonnements et en rajoutant les désabonnements survenus depuis : un écart de quelques unités est possible."
             />
           </div>
           <div className="mt-1 text-lg font-bold sm:my-3 sm:text-3xl lg:my-2 lg:text-2xl">
             {hasFollowersCount ? number.format(followersCount) : "Indisponible"}
           </div>
           <div className="truncate text-[11px] italic text-white/60 sm:mt-auto sm:text-xs">
-            Total au {formatDayMonth(report.period.end)}
+            {followersCaption(report.period, report.account?.followersDate)}
           </div>
         </article>
         <article className="flex flex-col gap-0.5 rounded-[6px] border border-[#d6dce6] bg-[#edf0f5] p-2.5 shadow-[0_2px_8px_rgba(23,32,51,0.05)] sm:min-h-32 sm:p-4 lg:min-h-0 2xl:min-h-28">

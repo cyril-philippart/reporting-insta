@@ -2,7 +2,7 @@ import { addDays, daysInclusive, formatDate, listDays, monthToDate, previousPeri
 import { readMonthlyHistory, saveMonthlyHistory, type HistoryRow } from "@/lib/history/store";
 import { calculateEvolution, checkConsistency } from "@/lib/reporting/statistics";
 import type { DailyView, InstagramMetric, MetricData, MonthlyMetric, ReportData, TopContent } from "@/lib/reporting/types";
-import { normalizeFollowerAdds, normalizeTotal } from "./normalize";
+import { normalizeFollowerAdds, normalizeNetFollows, normalizeTotal } from "./normalize";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getAccountToken } from "@/lib/accounts/store";
 import { demoMonitoringSnapshot, demoReport, isDemoAccount } from "@/lib/demo/accounts";
@@ -73,6 +73,38 @@ async function getTotals(start: string, end: string) {
     ...Object.fromEntries(SCALAR_METRICS.map((metric) => [metric, normalizeTotal(payload, metric)])),
     follows: normalizeFollowerAdds(followPayload),
   } as Record<InstagramMetric, number | null>;
+}
+
+/**
+ * Followers gained minus followers lost from `start` to `end` (inclusive), queried in windows of
+ * at most 30 days. Null when Meta does not give the breakdown for one of them.
+ */
+async function getNetFollows(start: string, end: string): Promise<number | null> {
+  const windows: Array<[string, string]> = [];
+  for (let from = start; from <= end; from = addDays(from, 30)) {
+    const to = addDays(from, 29);
+    windows.push([from, to < end ? to : end]);
+  }
+  const values = await Promise.all(windows.map(([from, to]) =>
+    graphRequest<Parameters<typeof normalizeNetFollows>[0]>("/me/insights", {
+      period: "day", metric_type: "total_value", since: from, until: addDays(to, 1),
+      metric: "follows_and_unfollows", breakdown: "follow_type",
+    }).then(normalizeNetFollows)));
+  return values.some((value) => value === null)
+    ? null
+    : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+}
+
+/**
+ * Followers at the end of the period. Meta only gives the current count, so the change since
+ * the day after the period is taken off it. Falls back to the current count, dated today, when
+ * Meta does not give that change.
+ */
+async function followersAt(end: string, current: number | null): Promise<{ count: number | null; date: string }> {
+  const today = formatDate(new Date());
+  if (current === null || end >= today) return { count: current, date: today };
+  const net = await getNetFollows(addDays(end, 1), today).catch(() => null);
+  return net === null ? { count: current, date: today } : { count: current - net, date: end };
 }
 
 async function mapLimited<T, R>(items: T[], limit: number, mapper: (item: T) => Promise<R>): Promise<R[]> {
@@ -170,13 +202,15 @@ async function listMediaForPeriod(start: string, end: string): Promise<MediaItem
   return collected;
 }
 
-/** Every listed post with its lifetime insights (views, reach, interactions). */
+const MEDIA_METRICS = ["views", "reach", "total_interactions", "likes", "comments", "saved", "shares"];
+
+/** Every listed post with its lifetime insights (views, reach, interactions and their detail). */
 async function enrichMedia(media: MediaItem[]): Promise<TopContent[]> {
   return mapLimited(media, 3, async (item): Promise<TopContent> => {
-    let insights: Record<string, number | null> = { views: null, reach: null, total_interactions: null };
+    let insights: Record<string, number | null> = Object.fromEntries(MEDIA_METRICS.map((name) => [name, null]));
     try {
-      const payload = await graphRequest<{ data?: Array<{ name?: string; values?: Array<{ value?: unknown }> }> }>(`/${item.id}/insights`, { metric: "views,reach,total_interactions" });
-      insights = Object.fromEntries(["views", "reach", "total_interactions"].map((name) => {
+      const payload = await graphRequest<{ data?: Array<{ name?: string; values?: Array<{ value?: unknown }> }> }>(`/${item.id}/insights`, { metric: MEDIA_METRICS.join(",") });
+      insights = Object.fromEntries(MEDIA_METRICS.map((name) => {
         const value = payload.data?.find((entry) => entry.name === name)?.values?.[0]?.value;
         return [name, typeof value === "number" && Number.isFinite(value) ? value : null];
       }));
@@ -184,7 +218,7 @@ async function enrichMedia(media: MediaItem[]): Promise<TopContent[]> {
       if (error instanceof InstagramApiError && error.status === 429) throw error;
     }
     const type = item.media_product_type === "REELS" ? "Reel" : item.media_type === "CAROUSEL_ALBUM" ? "Carrousel" : "Publication";
-    return { id: item.id, caption: item.caption ?? null, type, publishedAt: item.timestamp, imageUrl: item.thumbnail_url ?? item.media_url ?? null, permalink: item.permalink, views: insights.views, reach: insights.reach, interactions: insights.total_interactions };
+    return { id: item.id, caption: item.caption ?? null, type, publishedAt: item.timestamp, imageUrl: item.thumbnail_url ?? item.media_url ?? null, permalink: item.permalink, views: insights.views, reach: insights.reach, interactions: insights.total_interactions, likes: insights.likes, comments: insights.comments, saves: insights.saved, shares: insights.shares };
   });
 }
 
@@ -211,9 +245,10 @@ async function buildInstagramReport(start: string, end: string): Promise<ReportD
     return { posts: measured.length, interactions: measured.reduce((sum, item) => sum + (item.interactions ?? 0), 0) };
   };
   const postStats = { current: stats(current), previous: stats(previousPosts) };
-  const [dailyTotals, storedHistory] = await Promise.all([
+  const [dailyTotals, storedHistory, followers] = await Promise.all([
     mapLimited(listDays(start, end), 3, async (date) => ({ date, totals: await getTotals(date, date) })),
     getMonthlyHistory(account.id),
+    followersAt(end, account.followersCount),
   ]);
   const history = Object.fromEntries(METRIC_NAMES.map((metric) => [
     metric,
@@ -234,7 +269,7 @@ async function buildInstagramReport(start: string, end: string): Promise<ReportD
     return [metric, data];
   })) as Record<InstagramMetric, MetricData>;
   return {
-    account,
+    account: { id: account.id, username: account.username, followersCount: followers.count, followersDate: followers.date },
     period: { start, end },
     previousPeriod: previous,
     metrics,
@@ -282,6 +317,49 @@ export async function getMonitoringSnapshot(accountId: string, now = new Date())
   if (!token) throw new InstagramApiError(404, "Compte Instagram introuvable.");
   if (isDemoAccount(accountId)) return demoMonitoringSnapshot(accountId);
   return tokenContext.run(token, () => buildMonitoringSnapshot(now));
+}
+
+/**
+ * The account's latest feed posts and reels (stories excluded) with their lifetime insights and
+ * captions: what the editorial plan learns from. Up to `limit` posts, newest first.
+ */
+export async function getPostHistory(accountId: string, limit = 50): Promise<{ followersCount: number | null; posts: TopContent[] }> {
+  const token = getAccountToken(accountId);
+  if (!token) throw new InstagramApiError(404, "Compte Instagram introuvable.");
+  if (isDemoAccount(accountId)) {
+    const snapshot = demoMonitoringSnapshot(accountId);
+    return { followersCount: snapshot.followersCount, posts: snapshot.posts.slice(0, limit) };
+  }
+  return tokenContext.run(token, async () => {
+    const fields = "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp";
+    const [account, media] = await Promise.all([
+      graphRequest<{ followers_count?: number }>("/me", { fields: "followers_count" }),
+      graphRequest<{ data?: MediaItem[] }>("/me/media", { fields, limit: String(Math.min(limit + 10, 100)) }),
+    ]);
+    const items = (media.data ?? []).filter((item) => item.media_product_type !== "STORY").slice(0, limit);
+    return { followersCount: typeof account.followers_count === "number" ? account.followers_count : null, posts: await enrichMedia(items) };
+  });
+}
+
+/** The account's current profile picture URL (it expires), or null when it has none. */
+export async function getProfilePicture(accountId: string): Promise<string | null> {
+  const token = getAccountToken(accountId);
+  if (!token) throw new InstagramApiError(404, "Compte Instagram introuvable.");
+  if (isDemoAccount(accountId)) return null;
+  const profile = await tokenContext.run(token, () => graphRequest<{ profile_picture_url?: string }>("/me", { fields: "profile_picture_url" }));
+  return profile.profile_picture_url ?? null;
+}
+
+/**
+ * A fresh picture URL for one of the account's posts (the cover for a reel or a carousel).
+ * Instagram's picture URLs expire, so a stored one cannot be reused weeks later.
+ */
+export async function getMediaPicture(accountId: string, mediaId: string): Promise<string | null> {
+  const token = getAccountToken(accountId);
+  if (!token) throw new InstagramApiError(404, "Compte Instagram introuvable.");
+  if (isDemoAccount(accountId)) return demoMonitoringSnapshot(accountId).posts.find((post) => post.id === mediaId)?.imageUrl ?? null;
+  const media = await tokenContext.run(token, () => graphRequest<{ media_url?: string; thumbnail_url?: string }>(`/${encodeURIComponent(mediaId)}`, { fields: "media_url,thumbnail_url" }));
+  return media.thumbnail_url ?? media.media_url ?? null;
 }
 
 export async function verifyInstagramToken(token: string) {

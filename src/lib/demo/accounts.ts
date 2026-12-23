@@ -152,6 +152,15 @@ function picture(profile: DemoProfile, index: number, type: TopContent["type"]) 
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
+/** Interactions split roughly like on a real account: mostly likes, then shares, comments, saves. */
+function interactions(views: number, chance: number) {
+  const total = Math.round(views * (0.03 + chance * 0.03));
+  const comments = Math.round(total * 0.08);
+  const saves = Math.round(total * 0.05);
+  const shares = Math.round(total * 0.12);
+  return { interactions: total, likes: total - comments - saves - shares, comments, saves, shares };
+}
+
 /** The account's posts, newest first: one every three days or so over four months. */
 function posts(profile: DemoProfile): TopContent[] {
   const list: TopContent[] = [];
@@ -177,7 +186,7 @@ function posts(profile: DemoProfile): TopContent[] {
       permalink: "https://www.instagram.com/",
       views,
       reach: Math.round(views * 0.68),
-      interactions: Math.round(views * (0.03 + random(`${profile.id}:int:${index}`) * 0.03)),
+      ...interactions(views, random(`${profile.id}:int:${index}`)),
     });
     // The account with a hit posted it four days ago; the one with a flop, five days ago.
     age += index === 0 && profile.scenario !== "inactive" ? (profile.scenario === "top" ? 3 : 4) : 2 + Math.floor(random(`${profile.id}:gap:${index}`) * 3);

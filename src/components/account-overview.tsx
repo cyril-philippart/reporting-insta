@@ -3,12 +3,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Camera, CircleCheck, Eye, Heart, ImageOff, Mail, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, Bookmark, CalendarDays, CircleCheck, Eye, Heart, ImageOff, Mail, MessageCircle, Play, RefreshCw, Send, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { AccountAvatar } from "./account-avatar";
 import { apiFetch } from "./api-fetch";
 import { useShell, type ManagedAccount } from "./app-shell";
 import { AlertCard, ago, type Alert } from "./alert-card";
 import { PageLoader, WithAccount } from "./account-page";
 import { SECTIONS } from "./today";
+import { UpcomingPosts } from "./upcoming-posts";
 import type { TopContent } from "@/lib/reporting/types";
 import type { AccountSnapshot } from "@/lib/alerts/store";
 
@@ -42,9 +44,11 @@ export function AccountOverview() {
   return <WithAccount>{(account) => <Overview key={account.id} account={account} />}</WithAccount>;
 }
 
-/** One client at a glance: figures from the last check, its alerts and its latest posts. */
+/** One client at a glance: what to post this week, figures from the last check, its alerts and its latest posts. */
 function Overview({ account }: { account: ManagedAccount }) {
-  const { setAlertSummary } = useShell();
+  const { role, setAlertSummary } = useShell();
+  // The editorial calendar and Publication are the agency's, not part of the reviewers' access.
+  const agency = role === "admin";
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState<number | null>(null);
@@ -101,12 +105,10 @@ function Overview({ account }: { account: ManagedAccount }) {
   const base = `/comptes/${encodeURIComponent(account.id)}`;
 
   return (
-    <div className="mx-auto max-w-[1100px]">
+    <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-4">
-          <span className="grid size-14 shrink-0 place-items-center rounded-full bg-[#f7e9f0] text-[#c52b72]">
-            <Camera size={24} />
-          </span>
+          <AccountAvatar accountId={account.id} className="size-14" iconSize={24} />
           <div className="min-w-0">
             <h1 className="truncate text-2xl font-bold sm:text-3xl">@{account.username}</h1>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#687386]">
@@ -122,7 +124,7 @@ function Overview({ account }: { account: ManagedAccount }) {
             </p>
           </div>
         </div>
-        <div className="flex w-full gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <button
             type="button"
             onClick={() => void post({ action: "scan" })}
@@ -133,6 +135,24 @@ function Overview({ account }: { account: ManagedAccount }) {
             <RefreshCw size={16} className={data?.scanning ? "animate-spin" : ""} />
             Actualiser
           </button>
+          {agency && (
+            <>
+              <Link
+                href={`${base}/editorial`}
+                className="flex h-10 items-center justify-center gap-2 border border-[#bfc7d1] bg-white px-4 text-sm font-semibold hover:bg-[#f5f7f9]"
+              >
+                <CalendarDays size={16} />
+                Calendrier éditorial
+              </Link>
+              <Link
+                href={`${base}/publication`}
+                className="flex h-10 items-center justify-center gap-2 border border-[#bfc7d1] bg-white px-4 text-sm font-semibold hover:bg-[#f5f7f9]"
+              >
+                <Send size={16} />
+                Publication
+              </Link>
+            </>
+          )}
           <Link
             href={`${base}/statistiques`}
             className="flex h-10 flex-1 items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] sm:flex-none"
@@ -197,7 +217,9 @@ function Overview({ account }: { account: ManagedAccount }) {
             )}
           </section>
 
-          {data.snapshot && data.snapshot.posts.length > 0 && <RecentPosts posts={data.snapshot.posts.slice(0, 8)} now={now} />}
+          {agency && <UpcomingPosts accountId={account.id} />}
+
+          {data.snapshot && data.snapshot.posts.length > 0 && <RecentPosts posts={data.snapshot.posts.slice(0, 12)} />}
         </div>
       )}
     </div>
@@ -211,7 +233,6 @@ function KeyFigures({ snapshot, now }: { snapshot: NonNullable<Overview["snapsho
   const daysSince = latest ? Math.round((parisDay(now) - parisDay(Date.parse(latest.publishedAt))) / 86_400_000) : null;
   const value = (metric: number | null) => (metric === null ? "—" : number.format(metric));
   const { month } = snapshot;
-  const gained = month?.follows.current;
   // Month to date; snapshots taken before it existed still show the last 7 days.
   const figures = month
     ? [
@@ -229,8 +250,18 @@ function KeyFigures({ snapshot, now }: { snapshot: NonNullable<Overview["snapsho
       label: "Followers",
       value: value(snapshot.followersCount),
       delta: null,
-      hint: typeof gained === "number" ? `+${number.format(gained)} ce mois-ci` : "Au total",
+      hint: "Au total",
     },
+    ...(month
+      ? [
+          {
+            label: "Followers gagnés",
+            value: month.follows.current === null ? "—" : `+${number.format(month.follows.current)}`,
+            delta: change(month.follows),
+            hint: versus,
+          },
+        ]
+      : []),
     ...figures.map(({ label, metric }) => ({ label, value: value(metric.current), delta: change(metric), hint: versus })),
     {
       label: "Dernier post",
@@ -246,7 +277,7 @@ function KeyFigures({ snapshot, now }: { snapshot: NonNullable<Overview["snapsho
           Depuis le début du mois · {shortRange(month.start, month.end)}
         </p>
       )}
-      <div className={`grid grid-cols-2 gap-3 ${tiles.length === 5 ? "lg:grid-cols-5 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1" : "lg:grid-cols-4"}`}>
+      <div className={`grid grid-cols-2 gap-3 ${tiles.length === 6 ? "md:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-4"}`}>
       {tiles.map((tile) => (
         <div key={tile.label} className="border border-[#dfe3e8] bg-white px-4 py-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#687386]">{tile.label}</p>
@@ -267,34 +298,66 @@ function KeyFigures({ snapshot, now }: { snapshot: NonNullable<Overview["snapsho
   );
 }
 
-function RecentPosts({ posts, now }: { posts: TopContent[]; now: number }) {
+const postFullDate = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" });
+
+/** Instagram's own font stack and number style: "3 866", then "12,4 k" from 10 000. */
+const INSTAGRAM_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const instagramNumber = (value: number) => (value < 10_000 ? number.format(value) : compact.format(value));
+
+function PostFigure({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: number | null | undefined }) {
+  return (
+    <span className="flex items-center gap-0.5 whitespace-nowrap sm:gap-1" title={label}>
+      <Icon className="size-4 shrink-0 sm:size-5" strokeWidth={1.8} aria-hidden />
+      <span className="sr-only">{label} : </span>
+      {value === null || value === undefined ? "—" : instagramNumber(value)}
+    </span>
+  );
+}
+
+function RecentPosts({ posts }: { posts: TopContent[] }) {
   return (
     <section>
       <h2 className="mb-3 text-lg font-bold">Publications récentes</h2>
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {posts.map((post) => (
-          <li key={post.id}>
-            <a href={post.permalink} target="_blank" rel="noreferrer" className="group block border border-[#dfe3e8] bg-white hover:border-[#bfc7d1]">
-              <PostImage src={post.imageUrl} />
-              <div className="px-3 py-2.5">
-                <p className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide text-[#7a8494]">
-                  <span>{post.type}</span>
-                  <span className="normal-case tracking-normal">{ago(post.publishedAt, now)}</span>
-                </p>
-                <p className="mt-1.5 flex items-center gap-3 text-sm font-semibold">
-                  <span className="flex items-center gap-1" title="Vues">
-                    <Eye size={14} className="text-[#7a8494]" />
-                    {post.views === null ? "—" : compact.format(post.views)}
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-6">
+        {posts.map((post) => {
+          const ViewsIcon = post.type === "Reel" ? Play : Eye;
+          return (
+            <li key={post.id}>
+              <a href={post.permalink} target="_blank" rel="noreferrer" className="group block border border-[#dfe3e8] bg-white hover:border-[#bfc7d1]">
+                {/* Views on the picture, like Instagram's profile grid. */}
+                <div className="relative">
+                  <PostImage src={post.imageUrl} />
+                  <span
+                    title="Vues"
+                    className="absolute bottom-2 left-2 flex items-center gap-1 text-sm font-semibold text-white [text-shadow:0_1px_3px_rgba(0,0,0,.6)]"
+                    style={{ fontFamily: INSTAGRAM_FONT }}
+                  >
+                    <ViewsIcon size={16} strokeWidth={2} className="drop-shadow-[0_1px_2px_rgba(0,0,0,.6)]" aria-hidden />
+                    <span className="sr-only">Vues : </span>
+                    {post.views === null ? "—" : instagramNumber(post.views)}
                   </span>
-                  <span className="flex items-center gap-1" title="Interactions">
-                    <Heart size={14} className="text-[#7a8494]" />
-                    {post.interactions === null ? "—" : compact.format(post.interactions)}
-                  </span>
-                </p>
-              </div>
-            </a>
-          </li>
-        ))}
+                </div>
+                <div className="px-2.5 py-2.5 sm:px-3">
+                  <p className="flex flex-wrap items-center justify-between gap-x-2 text-[11px] font-semibold uppercase tracking-wide text-[#7a8494]">
+                    <span>{post.type}</span>
+                    <time dateTime={post.publishedAt} className="whitespace-nowrap normal-case tracking-normal">
+                      {postFullDate.format(new Date(post.publishedAt))}
+                    </time>
+                  </p>
+                  {/* Instagram's action bar: likes, comments, shares on the left, saves on the right. */}
+                  <p className="mt-2 flex items-center gap-2 text-[13px] font-semibold sm:gap-4 sm:text-sm text-[#0c1014]" style={{ fontFamily: INSTAGRAM_FONT }}>
+                    <PostFigure icon={Heart} label="J’aime" value={post.likes} />
+                    <PostFigure icon={MessageCircle} label="Commentaires" value={post.comments} />
+                    <PostFigure icon={Send} label="Partages" value={post.shares} />
+                    <span className="ml-auto">
+                      <PostFigure icon={Bookmark} label="Enregistrements" value={post.saves} />
+                    </span>
+                  </p>
+                </div>
+              </a>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

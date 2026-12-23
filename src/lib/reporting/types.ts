@@ -28,7 +28,11 @@ export type MetricData = {
 };
 
 export type ReportData = {
-  account: { id: string; username: string; followersCount: number | null };
+  /**
+   * followersCount is the count on followersDate: the end of the period, worked out from the
+   * current count, or today when that could not be done. followersDate is absent from older reports.
+   */
+  account: { id: string; username: string; followersCount: number | null; followersDate?: string };
   period: { start: string; end: string };
   previousPeriod: { start: string; end: string };
   metrics: Record<InstagramMetric, MetricData>;
@@ -59,4 +63,9 @@ export type TopContent = {
   views: number | null;
   reach: number | null;
   interactions: number | null;
+  /** Absent from data saved before they were collected. Meta's API has no reposts count. */
+  likes?: number | null;
+  comments?: number | null;
+  saves?: number | null;
+  shares?: number | null;
 };

@@ -104,3 +104,13 @@ export function monthToDate(today: string) {
     previousEnd: formatDate(new Date(Date.UTC(year, month - 2, Math.min(day, previousLength)))),
   };
 }
+
+/**
+ * The line under the followers count: the date it is at. Reports saved before followersDate
+ * existed are dated at the end of the period, as before.
+ */
+export function followersCaption(period: { end: string }, followersDate?: string): string {
+  const date = followersDate ?? period.end;
+  if (date > period.end) return `Nombre actuel, au ${formatDayMonth(date)} (historique indisponible)`;
+  return `Total au ${formatDayMonth(date)}`;
+}

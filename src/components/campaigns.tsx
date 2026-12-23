@@ -15,6 +15,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
+import { AccountTitle } from "./account-avatar";
 import { apiFetch } from "./api-fetch";
 import type { ManagedAccount } from "./app-shell";
 import { PdfPreviewDialog } from "./pdf-preview-dialog";
@@ -231,14 +232,14 @@ Le renvoyer à ${row.recipient} ?`)) return;
       )}
 
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold sm:text-3xl">{account ? "Rapports" : "Envoi des rapports"}</h1>
-          <p className="mt-2 text-sm text-[#687386]">
-            {account
-              ? `Rapport mensuel de @${account.username} : relisez, modifiez puis envoyez-le.`
-              : "Préparez, relisez puis envoyez les rapports mensuels de tous vos clients."}
-          </p>
-        </div>
+        {account ? (
+          <AccountTitle account={account} title="Rapports" subtitle="Rapport mensuel : relisez, modifiez puis envoyez-le." />
+        ) : (
+          <div>
+            <h1 className="text-2xl font-bold sm:text-3xl">Envoi des rapports</h1>
+            <p className="mt-2 text-sm text-[#687386]">Préparez, relisez puis envoyez les rapports mensuels de tous vos clients.</p>
+          </div>
+        )}
         <label className="w-full text-xs font-semibold uppercase text-[#687386] sm:w-64">
           Mois du rapport
           <select

@@ -33,6 +33,8 @@ Les valeurs indispensables sont :
 - `CYNES_ENCRYPTION_KEY` (conserver exactement la même clé dans le temps)
 - `OPENAI_API_KEY`
 
+Facultatives : `ANTHROPIC_API_KEY` (pour choisir Claude au lieu de ChatGPT à côté des boutons Dicter) et `UNSPLASH_ACCESS_KEY` (photos d’illustration du planning).
+
 Les jetons Instagram sont ensuite ajoutés depuis l'interface d'administration.
 
 Le registre GHCR doit être accessible depuis le VPS. Pour une image privée :

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysInclusive, formatDayMonth, formatPeriodLabel, listDays, monthToDate, previousPeriod, validateInsightsPeriod } from "./dates";
+import { daysInclusive, followersCaption, formatDayMonth, formatPeriodLabel, listDays, monthToDate, previousPeriod, validateInsightsPeriod } from "./dates";
 
 describe("périodes", () => {
   it("compte les bornes inclusivement", () => expect(daysInclusive("2026-09-01", "2026-09-07")).toBe(7));
@@ -30,4 +30,12 @@ describe("mois en cours", () => {
     expect(monthToDate("2027-03-31")).toMatchObject({ previousStart: "2027-02-01", previousEnd: "2027-02-28" }));
   it("passe d’une année à l’autre en janvier", () =>
     expect(monthToDate("2027-01-05")).toMatchObject({ previousStart: "2026-12-01", previousEnd: "2026-12-05" }));
+});
+
+describe("followersCaption", () => {
+  it("date le nombre à la fin de la période", () => expect(followersCaption({ end: "2026-10-31" }, "2026-10-31")).toBe("Total au 31 octobre"));
+  it("date au jour même une période en cours", () => expect(followersCaption({ end: "2026-12-31" }, "2026-12-23")).toBe("Total au 23 décembre"));
+  it("signale le nombre actuel faute d’historique", () =>
+    expect(followersCaption({ end: "2026-10-31" }, "2026-12-23")).toBe("Nombre actuel, au 23 décembre (historique indisponible)"));
+  it("garde la fin de période pour un ancien rapport", () => expect(followersCaption({ end: "2026-10-31" })).toBe("Total au 31 octobre"));
 });

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRight, Camera, Check, CircleAlert, CircleCheck, Copy, FlaskConical, KeyRound, LoaderCircle, Mail, Pencil, Plus, ShieldCheck, Trash2, X } from "lucide-react";
+import { AccountAvatar } from "./account-avatar";
 import { apiFetch } from "./api-fetch";
 import { useShell, type ManagedAccount } from "./app-shell";
 
@@ -475,9 +476,7 @@ function ManagedAccountCard({
   return (
     <article className="rounded-[6px] border border-[#dfe3e8] bg-white p-4">
       <div className="flex items-start gap-3">
-        <div className="grid size-10 shrink-0 place-items-center rounded-full bg-[#f7e9f0] text-[#c52b72]">
-          <Camera size={18} />
-        </div>
+        <AccountAvatar accountId={account.id} className="size-10" iconSize={18} />
         <div className="min-w-0 flex-1">
           <b className="block truncate text-sm">@{account.username}</b>
           <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#178153]">

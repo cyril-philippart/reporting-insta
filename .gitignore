@@ -20,6 +20,8 @@
 # production
 /build
 /data/*.sqlite*
+# Pictures and videos of the editorial calendar.
+/data/media/
 /pdf-current/
 /pdf-pages/
 /pdf-pages-2/

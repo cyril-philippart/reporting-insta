@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
-import { useCurrentAccount, type ManagedAccount } from "./app-shell";
+import { useCurrentAccount, useShell, type ManagedAccount } from "./app-shell";
+import { Calendar } from "./calendar";
+import { EditorialCalendar } from "./plan-board";
 import { Dashboard } from "./dashboard";
 import { Campaigns } from "./campaigns";
 
@@ -37,6 +39,37 @@ export function WithAccount({ children }: { children: (account: ManagedAccount) 
 
 export function AccountStatistics() {
   return <WithAccount>{(account) => <Dashboard key={account.id} accountId={account.id} />}</WithAccount>;
+}
+
+/** Agency only (the editorial calendar is not part of the reviewers' access). */
+function AgencyOnly({ children }: { children: React.ReactNode }) {
+  const { ready, role } = useShell();
+  if (!ready) return <PageLoader />;
+  if (role !== "admin")
+    return (
+      <div className="grid min-h-[320px] place-items-center border border-dashed border-[#cfd5dd] bg-white px-6 text-center text-sm text-[#687386]">
+        Cette page n’est pas disponible avec l’accès examinateur.
+      </div>
+    );
+  return <>{children}</>;
+}
+
+export function AgencyCalendar() {
+  return (
+    <AgencyOnly>
+      <Calendar />
+    </AgencyOnly>
+  );
+}
+
+/** "Publication": the account's posts to prepare, validate and publish. */
+export function AccountCalendar() {
+  return <AgencyOnly>{<WithAccount>{(account) => <Calendar key={account.id} account={account} />}</WithAccount>}</AgencyOnly>;
+}
+
+/** "Calendrier éditorial": the month's ideas proposed by the AI. */
+export function AccountEditorial() {
+  return <AgencyOnly>{<WithAccount>{(account) => <EditorialCalendar key={account.id} account={account} />}</WithAccount>}</AgencyOnly>;
 }
 
 export function AccountReports() {

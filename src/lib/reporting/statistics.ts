@@ -48,7 +48,7 @@ export function getEngagement(report: {
 }
 
 export const ENGAGEMENT_DESCRIPTION =
-  "Le nombre moyen d’interactions par post publié pendant la période, rapporté au nombre total de followers : (Interactions de ces posts ÷ Nombre de posts ÷ Followers au total) × 100. Sont comptés les publications, carrousels et Reels publiés par votre compte (hors stories et hors contenus d’autres comptes en collaboration avec vous), avec toutes leurs interactions depuis leur publication. Meta ne fournissant que le nombre actuel de followers, la comparaison avec la période précédente utilise ce même nombre et s’exprime en points.";
+  "Le nombre moyen d’interactions par post publié pendant la période, rapporté au nombre total de followers : (Interactions de ces posts ÷ Nombre de posts ÷ Followers au total) × 100. Sont comptés les publications, carrousels et Reels publiés par votre compte (hors stories et hors contenus d’autres comptes en collaboration avec vous), avec toutes leurs interactions depuis leur publication. Le nombre de followers retenu est celui de la fin de la période ; la comparaison avec la période précédente utilise ce même nombre et s’exprime en points.";
 
 const percentFormatter = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const formatPercent = (value: number) => `${percentFormatter.format(value)} %`;

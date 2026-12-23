@@ -8,7 +8,7 @@ import {
   ArrowRight,
   BarChart3,
   Building2,
-  Camera,
+  CalendarDays,
   Check,
   ChevronsUpDown,
   FileText,
@@ -20,6 +20,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { AccountAvatar } from "./account-avatar";
 import { apiFetch, UNAUTHORIZED_EVENT } from "./api-fetch";
 import { formatPeriodLabel } from "@/lib/reporting/dates";
 
@@ -66,17 +67,29 @@ function accountIdFrom(pathname: string) {
 /** Agency mode works across every account; account mode is about one client. */
 function navItems(pathname: string, counts: Record<string, number>, role: Role): NavItem[] {
   const accountId = accountIdFrom(pathname);
-  const reports = role === "admin";
+  // Calendar and reports are the agency's work: hidden from Meta's reviewers.
+  const agency = role === "admin";
   if (!accountId)
     return [
       { href: "/", label: "Accueil", short: "Accueil", icon: House, badge: counts.total, exact: true },
-      ...(reports ? [{ href: "/envois", label: "Rapports", short: "Rapports", icon: FileText }] : []),
+      ...(agency
+        ? [
+            { href: "/calendrier", label: "Calendrier", short: "Calendrier", icon: CalendarDays },
+            { href: "/envois", label: "Rapports", short: "Rapports", icon: FileText },
+          ]
+        : []),
     ];
   const base = `/comptes/${encodeURIComponent(accountId)}`;
   return [
     { href: base, label: "Vue d’ensemble", short: "Aperçu", icon: LayoutDashboard, badge: counts[accountId], exact: true },
     { href: `${base}/statistiques`, label: "Statistiques", short: "Stats", icon: BarChart3 },
-    ...(reports ? [{ href: `${base}/rapports`, label: "Rapports", short: "Rapports", icon: FileText }] : []),
+    ...(agency
+      ? [
+          { href: `${base}/editorial`, label: "Calendrier éditorial", short: "Éditorial", icon: CalendarDays },
+          { href: `${base}/publication`, label: "Publication", short: "Publication", icon: Send },
+          { href: `${base}/rapports`, label: "Rapports", short: "Rapports", icon: FileText },
+        ]
+      : []),
   ];
 }
 
@@ -447,9 +460,7 @@ function AccountSwitcher({
         }`}
       >
         {current ? (
-          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#f7e9f0] text-[#c52b72]">
-            <Camera size={16} />
-          </span>
+          <AccountAvatar accountId={current.id} className="size-8" iconSize={16} />
         ) : (
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#eef1f5] text-[#172033]">
             <Building2 size={16} />
@@ -475,7 +486,7 @@ function AccountSwitcher({
               key={account.id}
               selected={account.id === current?.id}
               onClick={() => choose(account.id)}
-              icon={<Camera size={14} />}
+              icon={<AccountAvatar accountId={account.id} className="size-7" iconSize={14} />}
               label={`@${account.username}`}
               count={counts[account.id]}
             />
@@ -509,11 +520,7 @@ function SwitcherOption({
       onClick={onClick}
       className={`flex w-full items-center gap-3 rounded-[4px] px-2.5 py-2.5 text-left text-sm ${selected ? "bg-[#eef5fa] font-semibold" : "hover:bg-[#f5f7f9]"}`}
     >
-      <span
-        className={`grid size-7 shrink-0 place-items-center rounded-full ${agency ? "bg-[#eef1f5] text-[#172033]" : "bg-[#f7e9f0] text-[#c52b72]"}`}
-      >
-        {icon}
-      </span>
+      {agency ? <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#eef1f5] text-[#172033]">{icon}</span> : icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {count ? <Badge count={count} /> : null}
       {selected && <Check size={16} className="shrink-0 text-[#178153]" />}
