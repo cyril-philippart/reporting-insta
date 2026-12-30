@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   CircleAlert,
+  Download,
   Eye,
   LoaderCircle,
   Mail,
@@ -50,7 +51,8 @@ type Campaign = {
 type Row = Item | (Campaign["missing"][number] & { status: "missing" });
 
 // Checkbox · account · status · actions. The table only appears once the actions fit on one line.
-const TABLE_COLUMNS = "xl:grid-cols-[16px_minmax(0,1.2fr)_minmax(0,1fr)_624px]";
+// The status sits under the account, so the actions have room on one line.
+const TABLE_COLUMNS = "xl:grid-cols-[16px_minmax(0,1fr)_auto]";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const sentFormatter = new Intl.DateTimeFormat("fr-FR", {
@@ -81,8 +83,265 @@ async function readJson<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-/** Monthly reports of every account (agency mode), or of one account when `account` is given. */
+async function fetchReportPdf(month: string, accountId: string) {
+  const response = await apiFetch(`/api/campaigns/report?month=${month}&accountId=${encodeURIComponent(accountId)}`);
+  if (!response.ok) await readJson(response);
+  return response.blob();
+}
+
+/** Saves the report's PDF, named after the account and the month. */
+async function downloadReport(month: string, row: { accountId: string; username: string }) {
+  const url = URL.createObjectURL(await fetchReportPdf(month, row.accountId));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `cynes-instagram-${row.username}-${month}.pdf`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Safari reads the file after the click: let it finish before freeing it.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function confirmResend(row: Item) {
+  const when = row.sentAt ? sentFormatter.format(new Date(row.sentAt)) : "";
+  return confirm(`Ce rapport a déjà été envoyé le ${when} à ${row.sentTo}.
+
+Le renvoyer à ${row.recipient} ?`);
+}
+
+/** Monthly reports of every account (agency mode), or every month of one account when `account` is given. */
 export function Campaigns({ account }: { account?: ManagedAccount } = {}) {
+  return account ? <AccountReports account={account} /> : <AgencyCampaigns />;
+}
+
+/** One account's reports, month after month, most recent first. */
+function AccountReports({ account }: { account: ManagedAccount }) {
+  const [reports, setReports] = useState<Array<{ month: string; busy: boolean; row: Row }> | null>(null);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState<{ month: string; item: Item; kind: "pdf" | "email" } | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  // "month:action" of the button waiting for its PDF.
+  const [pending, setPending] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const data = await readJson<{ reports: Array<{ month: string; busy: boolean; row: Row }> }>(
+        await apiFetch(`/api/campaigns?accountId=${encodeURIComponent(account.id)}`),
+      );
+      setReports(data.reports);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Chargement impossible.");
+    }
+  }, [account.id]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  // While a report is being prepared or sent, follow its progress.
+  const busy = reports?.some((report) => report.busy || report.row.status === "preparing" || report.row.status === "sending") ?? false;
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setTimeout(() => void load(), 2000);
+    return () => window.clearTimeout(timer);
+  }, [busy, reports, load]);
+
+  useEffect(
+    () => () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    },
+    [previewUrl],
+  );
+
+  async function run(month: string, action: "prepare" | "send") {
+    setError("");
+    try {
+      await readJson(
+        await apiFetch("/api/campaigns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ month, action, accountIds: [account.id] }),
+        }),
+      );
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Opération impossible.");
+    }
+  }
+
+  async function withPdf(key: string, task: () => Promise<void>, failure: string) {
+    setPending(key);
+    setError("");
+    try {
+      await task();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : failure);
+    } finally {
+      setPending("");
+    }
+  }
+
+  return (
+    <Shell>
+      {previewUrl && <PdfPreviewDialog url={previewUrl} onClose={() => setPreviewUrl("")} />}
+      {editing && (
+        <EditDialog
+          month={editing.month}
+          item={editing.item}
+          kind={editing.kind}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            void load();
+          }}
+        />
+      )}
+      <div className="mb-6">
+        <AccountTitle account={account} title="Rapports" subtitle="Rapports mensuels à relire et envoyer" />
+      </div>
+      {error && <Alert>{error}</Alert>}
+      {!reports ? (
+        !error && <Placeholder><LoaderCircle className="mx-auto animate-spin text-[#238bd0]" /></Placeholder>
+      ) : reports.length === 0 ? (
+        <Placeholder>
+          <b>Aucun rapport pour ce compte</b>
+          <p className="mt-1">Les rapports mensuels apparaîtront ici une fois préparés.</p>
+        </Placeholder>
+      ) : (
+        <ul className="mt-6 divide-y divide-[#e5e9ef] border border-[#dfe3e8] bg-white">
+          {reports.map(({ month, busy: monthBusy, row }) => {
+            const label = monthLabel(month);
+            return (
+              <li key={month} className="grid gap-x-4 gap-y-3 px-4 py-4 sm:px-6 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+                <div className="min-w-0">
+                  <b className="block text-sm">{label}</b>
+                  <div className="mt-1.5">
+                    <StatusBadge row={row} problem={sendProblem(row)} />
+                  </div>
+                </div>
+                <ReportActions
+                  row={row}
+                  busy={monthBusy}
+                  previewing={pending === `${month}:preview`}
+                  downloading={pending === `${month}:download`}
+                  onPreview={() =>
+                    void withPdf(`${month}:preview`, async () => setPreviewUrl(URL.createObjectURL(await fetchReportPdf(month, row.accountId))), "Aperçu impossible.")
+                  }
+                  onDownload={() => void withPdf(`${month}:download`, () => downloadReport(month, row), "Téléchargement impossible.")}
+                  onEdit={(item, kind) => setEditing({ month, item, kind })}
+                  onPrepare={() => void run(month, "prepare")}
+                  onSend={() => {
+                    if (confirm(`Envoyer le rapport de ${label.toLowerCase()} ?\n\n@${row.username} → ${row.recipient}`)) void run(month, "send");
+                  }}
+                  onResend={(item) => {
+                    if (confirmResend(item)) void run(month, "send");
+                  }}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Shell>
+  );
+}
+
+/** A report's buttons: read it, save it, edit it, then send it (or prepare it first). */
+function ReportActions({
+  row,
+  busy,
+  previewing,
+  downloading,
+  onPreview,
+  onDownload,
+  onEdit,
+  onPrepare,
+  onSend,
+  onResend,
+  className = "",
+}: {
+  row: Row;
+  busy: boolean;
+  previewing: boolean;
+  downloading: boolean;
+  onPreview: () => void;
+  onDownload: () => void;
+  onEdit: (item: Item, kind: "pdf" | "email") => void;
+  onPrepare: () => void;
+  onSend: () => void;
+  onResend: (item: Item) => void;
+  className?: string;
+}) {
+  const problem = sendProblem(row);
+  return (
+    <div className={`grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center xl:flex-nowrap xl:justify-end ${className}`}>
+      {(row.status === "ready" || row.status === "sent") && (
+        <>
+          <RowButton onClick={onPreview} disabled={previewing}>
+            {previewing ? <LoaderCircle size={14} className="animate-spin" /> : <Eye size={14} />}
+            Aperçu
+          </RowButton>
+          <RowButton onClick={onDownload} disabled={downloading}>
+            {downloading ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}
+            Télécharger
+          </RowButton>
+          <RowButton onClick={() => onEdit(row, "pdf")} disabled={busy}>
+            <Pencil size={14} />
+            Modifier le rapport
+          </RowButton>
+          <RowButton onClick={() => onEdit(row, "email")} disabled={busy}>
+            <Mail size={14} />
+            Modifier l’e-mail
+          </RowButton>
+        </>
+      )}
+      {(row.status === "ready" || row.status === "error" || row.status === "missing") && (
+        <RowButton
+          disabled={busy}
+          className="col-span-2 sm:col-span-1"
+          onClick={() => {
+            if (
+              row.status === "ready" &&
+              !confirm(`Actualiser le rapport de @${row.username} ? Les statistiques seront récupérées à nouveau et l’analyse sera réécrite.`)
+            )
+              return;
+            onPrepare();
+          }}
+        >
+          <RefreshCw size={14} />
+          {row.status === "missing" ? "Préparer" : row.status === "error" ? "Réessayer" : "Actualiser"}
+        </RowButton>
+      )}
+      {row.status === "ready" && (
+        <button
+          type="button"
+          onClick={onSend}
+          disabled={!!problem || busy}
+          title={problem ?? undefined}
+          className="col-span-2 flex h-11 w-full items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-40 sm:h-9 sm:w-auto"
+        >
+          <Send size={14} />
+          Envoyer
+        </button>
+      )}
+      {row.status === "sent" && (
+        <button
+          type="button"
+          onClick={() => onResend(row)}
+          disabled={busy || !row.recipient}
+          className="col-span-2 flex h-11 w-full items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-40 sm:h-9 sm:w-auto"
+        >
+          <RotateCw size={14} />
+          Renvoyer
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Every account's reports for one month, chosen at the top. */
+function AgencyCampaigns() {
   const [month, setMonth] = useState("");
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [error, setError] = useState("");
@@ -91,6 +350,7 @@ export function Campaigns({ account }: { account?: ManagedAccount } = {}) {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<{ item: Item; kind: "pdf" | "email" } | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [downloading, setDownloading] = useState("");
   const [previewing, setPreviewing] = useState("");
 
   const load = useCallback(async (value: string) => {
@@ -142,14 +402,25 @@ export function Campaigns({ account }: { account?: ManagedAccount } = {}) {
     }
   }
 
+  async function download(row: { accountId: string; username: string }) {
+    if (!campaign) return;
+    setDownloading(row.accountId);
+    setError("");
+    try {
+      await downloadReport(campaign.month, row);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Téléchargement impossible.");
+    } finally {
+      setDownloading("");
+    }
+  }
+
   async function preview(accountId: string) {
     if (!campaign) return;
     setPreviewing(accountId);
     setError("");
     try {
-      const response = await apiFetch(`/api/campaigns/report?month=${campaign.month}&accountId=${encodeURIComponent(accountId)}`);
-      if (!response.ok) await readJson(response);
-      setPreviewUrl(URL.createObjectURL(await response.blob()));
+      setPreviewUrl(URL.createObjectURL(await fetchReportPdf(campaign.month, accountId)));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Aperçu impossible.");
     } finally {
@@ -164,16 +435,9 @@ export function Campaigns({ account }: { account?: ManagedAccount } = {}) {
       </Shell>
     );
 
-  // Account mode: only that account's report, while the campaign itself stays shared.
-  const scoped = account
-    ? {
-        items: campaign.items.filter((item) => item.accountId === account.id),
-        missing: campaign.missing.filter((item) => item.accountId === account.id),
-      }
-    : campaign;
   const rows: Row[] = [
-    ...scoped.items,
-    ...scoped.missing.map((item) => ({ ...item, status: "missing" as const })),
+    ...campaign.items,
+    ...campaign.missing.map((item) => ({ ...item, status: "missing" as const })),
   ].sort((a, b) => a.username.localeCompare(b.username));
   const sendable = rows.filter((row) => !sendProblem(row));
   const selected = sendable.filter((row) => !excluded.has(row.accountId));
@@ -183,7 +447,7 @@ export function Campaigns({ account }: { account?: ManagedAccount } = {}) {
   const preparing = count("preparing");
   const sending = count("sending");
   const missing = count("missing");
-  const nothingPrepared = scoped.items.length === 0;
+  const nothingPrepared = campaign.items.length === 0;
   const label = monthLabel(campaign.month);
 
   function toggle(accountId: string) {
@@ -196,11 +460,7 @@ export function Campaigns({ account }: { account?: ManagedAccount } = {}) {
   }
 
   function resend(row: Item) {
-    const when = row.sentAt ? sentFormatter.format(new Date(row.sentAt)) : "";
-    if (!confirm(`Ce rapport a déjà été envoyé le ${when} à ${row.sentTo}.
-
-Le renvoyer à ${row.recipient} ?`)) return;
-    void run("send", [row.accountId]);
+    if (confirmResend(row)) void run("send", [row.accountId]);
   }
 
   function toggleAll() {
@@ -232,14 +492,10 @@ Le renvoyer à ${row.recipient} ?`)) return;
       )}
 
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        {account ? (
-          <AccountTitle account={account} title="Rapports" subtitle="Rapport mensuel : relisez, modifiez puis envoyez-le." />
-        ) : (
-          <div>
-            <h1 className="text-2xl font-bold sm:text-3xl">Envoi des rapports</h1>
-            <p className="mt-2 text-sm text-[#687386]">Préparez, relisez puis envoyez les rapports mensuels de tous vos clients.</p>
-          </div>
-        )}
+        <div>
+          <h1 className="text-2xl font-bold sm:text-3xl">Envoi des rapports</h1>
+          <p className="mt-2 text-sm text-[#687386]">Préparez, relisez puis envoyez les rapports mensuels de tous vos clients.</p>
+        </div>
         <label className="w-full text-xs font-semibold uppercase text-[#687386] sm:w-64">
           Mois du rapport
           <select
@@ -255,7 +511,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
             {campaign.months.map((option) => (
               <option key={option.month} value={option.month}>
                 {monthLabel(option.month)}
-                {!account && option.total ? ` · ${option.sent}/${option.total} ${option.sent > 1 ? "envoyés" : "envoyé"}` : ""}
+                {option.total ? ` · ${option.sent}/${option.total} ${option.sent > 1 ? "envoyés" : "envoyé"}` : ""}
               </option>
             ))}
           </select>
@@ -273,7 +529,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
         <div className="flex flex-col gap-2 sm:flex-row">
           {(nothingPrepared || missing > 0) && (
             <button
-              onClick={() => void run("prepare", account ? [account.id] : nothingPrepared ? undefined : scoped.missing.map((item) => item.accountId))}
+              onClick={() => void run("prepare", nothingPrepared ? undefined : campaign.missing.map((item) => item.accountId))}
               disabled={campaign.busy}
               className={`flex h-10 items-center justify-center gap-2 px-4 text-sm font-semibold disabled:opacity-60 ${
                 nothingPrepared
@@ -308,7 +564,7 @@ Le renvoyer à ${row.recipient} ?`)) return;
         <div role="status" className="mt-4 flex items-center gap-3 border border-[#cfe0ee] bg-[#f3f8fc] px-4 py-3 text-sm text-[#1d5f8f]">
           <LoaderCircle size={17} className="shrink-0 animate-spin" />
           {preparing > 0
-            ? `Préparation en cours : ${scoped.items.length - preparing}/${scoped.items.length} ${scoped.items.length > 1 ? "rapports prêts" : "rapport prêt"}. Les statistiques et analyses sont générées compte par compte, vous pouvez quitter la page.`
+            ? `Préparation en cours : ${campaign.items.length - preparing}/${campaign.items.length} ${campaign.items.length > 1 ? "rapports prêts" : "rapport prêt"}. Les statistiques et analyses sont générées compte par compte, vous pouvez quitter la page.`
             : `Envoi en cours : ${sending} rapport${sending > 1 ? "s" : ""} restant${sending > 1 ? "s" : ""}.`}
         </div>
       )}
@@ -341,7 +597,6 @@ Le renvoyer à ${row.recipient} ?`)) return;
           <div className={`hidden items-center border-b border-[#e5e9ef] bg-[#f8f9fb] px-6 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[#7a8494] xl:grid xl:gap-x-4 ${TABLE_COLUMNS}`}>
             <SelectAll total={sendable.length} selected={selected.length} disabled={campaign.busy} onChange={toggleAll} />
             <span>Compte</span>
-            <span>Statut</span>
             <span />
           </div>
           {/* Small screens have no header row: select-all gets its own line. */}
@@ -354,7 +609,6 @@ Le renvoyer à ${row.recipient} ?`)) return;
             const problem = sendProblem(row);
             const canSend = !problem;
             const busy = campaign.busy;
-            const hasReport = row.status === "ready" || row.status === "sent";
             return (
               <li
                 key={row.accountId}
@@ -375,74 +629,23 @@ Le renvoyer à ${row.recipient} ?`)) return;
                     <span className="truncate">{row.recipient || "Aucune adresse e-mail"}</span>
                   </span>
                 </div>
-                <div className="col-start-2 min-w-0 xl:col-start-auto">
+                <div className="col-start-2 min-w-0">
                   <StatusBadge row={row} problem={problem} />
                 </div>
 
-                <div className="col-span-2 grid grid-cols-2 gap-2 sm:col-span-1 sm:col-start-2 sm:flex sm:flex-wrap sm:items-center xl:col-start-auto xl:flex-nowrap xl:justify-end">
-                  {hasReport && (
-                    <RowButton onClick={() => void preview(row.accountId)} disabled={previewing === row.accountId}>
-                      {previewing === row.accountId ? <LoaderCircle size={14} className="animate-spin" /> : <Eye size={14} />}
-                      Aperçu
-                    </RowButton>
-                  )}
-                  {(row.status === "ready" || row.status === "sent") && (
-                    <>
-                      <RowButton onClick={() => setEditing({ item: row, kind: "pdf" })} disabled={busy}>
-                        <Pencil size={14} />
-                        Modifier le rapport
-                      </RowButton>
-                      <RowButton
-                        onClick={() => setEditing({ item: row, kind: "email" })}
-                        disabled={busy}
-                        className={row.status === "sent" ? "col-span-2 sm:col-span-1" : undefined}
-                      >
-                        <Mail size={14} />
-                        Modifier l’e-mail
-                      </RowButton>
-                    </>
-                  )}
-                  {(row.status === "ready" || row.status === "error" || row.status === "missing") && (
-                    <RowButton
-                      disabled={busy}
-                      className={row.status === "ready" ? undefined : "col-span-2 sm:col-span-1"}
-                      onClick={() => {
-                        if (
-                          row.status === "ready" &&
-                          !confirm(`Actualiser le rapport de @${row.username} ? Les statistiques seront récupérées à nouveau et l’analyse sera réécrite.`)
-                        )
-                          return;
-                        void run("prepare", [row.accountId]);
-                      }}
-                    >
-                      <RefreshCw size={14} />
-                      {row.status === "missing" ? "Préparer" : row.status === "error" ? "Réessayer" : "Actualiser"}
-                    </RowButton>
-                  )}
-                  {row.status === "ready" && (
-                    <button
-                      type="button"
-                      onClick={() => send([row])}
-                      disabled={!canSend || busy}
-                      title={problem ?? undefined}
-                      className="col-span-2 flex h-11 w-full items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-40 sm:h-9 sm:w-auto"
-                    >
-                      <Send size={14} />
-                      Envoyer
-                    </button>
-                  )}
-                  {row.status === "sent" && (
-                    <button
-                      type="button"
-                      onClick={() => resend(row)}
-                      disabled={busy || !row.recipient}
-                      className="col-span-2 flex h-11 w-full items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-40 sm:h-9 sm:w-auto"
-                    >
-                      <RotateCw size={14} />
-                      Renvoyer
-                    </button>
-                  )}
-                </div>
+                <ReportActions
+                  row={row}
+                  busy={busy}
+                  previewing={previewing === row.accountId}
+                  downloading={downloading === row.accountId}
+                  onPreview={() => void preview(row.accountId)}
+                  onDownload={() => void download(row)}
+                  onEdit={(item, kind) => setEditing({ item, kind })}
+                  onPrepare={() => void run("prepare", [row.accountId])}
+                  onSend={() => send([row])}
+                  onResend={resend}
+                  className="col-span-2 sm:col-span-1 sm:col-start-2 xl:col-start-3 xl:row-span-2 xl:row-start-1"
+                />
               </li>
             );
           })}
@@ -536,7 +739,7 @@ function RowButton({ children, className, ...props }: React.ButtonHTMLAttributes
     <button
       type="button"
       {...props}
-      className={`flex h-10 min-w-0 items-center justify-center gap-1.5 border border-[#cfd5dd] bg-white px-3 text-xs font-semibold hover:bg-[#f5f7f9] disabled:opacity-50 sm:h-9 sm:justify-start ${className ?? ""}`}
+      className={`flex h-10 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border border-[#cfd5dd] bg-white px-3 text-xs font-semibold hover:bg-[#f5f7f9] disabled:opacity-50 sm:h-9 sm:justify-start ${className ?? ""}`}
     >
       {children}
     </button>

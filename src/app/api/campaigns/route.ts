@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/access";
-import { CampaignError, getCampaign, prepareCampaign, sendCampaign } from "@/lib/campaigns/service";
+import { CampaignError, getAccountReports, getCampaign, prepareCampaign, sendCampaign } from "@/lib/campaigns/service";
 import { recentMonths } from "@/lib/campaigns/months";
 
 
@@ -10,11 +10,13 @@ function failure(error: unknown) {
   return NextResponse.json({ error: "Une erreur inattendue est survenue." }, { status: 500 });
 }
 
-/** The month's reports (defaults to the last complete month). */
+/** The month's reports (defaults to the last complete month), or with `accountId` every month of one account. */
 export async function GET(request: NextRequest) {
   const access = await requireAdmin();
   if (access.response) return access.response;
   try {
+    const accountId = request.nextUrl.searchParams.get("accountId");
+    if (accountId) return NextResponse.json(getAccountReports(accountId));
     return NextResponse.json(getCampaign(request.nextUrl.searchParams.get("month") || recentMonths(1)[0]));
   } catch (error) {
     return failure(error);

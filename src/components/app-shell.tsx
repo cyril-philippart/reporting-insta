@@ -15,6 +15,7 @@ import {
   House,
   KeyRound,
   LayoutDashboard,
+  MessageCircle,
   Send,
   Settings,
   X,
@@ -83,6 +84,7 @@ function navItems(pathname: string, counts: Record<string, number>, role: Role):
   return [
     { href: base, label: "Vue d’ensemble", short: "Aperçu", icon: LayoutDashboard, badge: counts[accountId], exact: true },
     { href: `${base}/statistiques`, label: "Statistiques", short: "Stats", icon: BarChart3 },
+    { href: `${base}/commentaires`, label: "Commentaires", short: "Coms", icon: MessageCircle },
     ...(agency
       ? [
           { href: `${base}/editorial`, label: "Calendrier éditorial", short: "Éditorial", icon: CalendarDays },
@@ -296,12 +298,12 @@ function MobileHeader({ accounts, counts }: { accounts: ManagedAccount[]; counts
         <Link
           href="/"
           aria-label="Retour à l’accueil"
-          className="grid size-9 shrink-0 place-items-center rounded-md border border-[#dfe3e8] text-[#172033] hover:bg-[#f5f7f9]"
+          className="grid size-12 shrink-0 place-items-center rounded-[6px] border border-[#dfe3e8] bg-white text-[#172033] hover:bg-[#f8f9fb]"
         >
           <ArrowLeft size={18} />
         </Link>
       ) : (
-        <Link href="/" aria-label="CYNES Reporting" className="grid size-9 shrink-0 place-items-center rounded-md bg-[#172033] text-sm font-bold text-white">
+        <Link href="/" aria-label="CYNES Reporting" className="grid size-12 shrink-0 place-items-center rounded-[6px] bg-[#172033] text-base font-bold text-white">
           C
         </Link>
       )}
@@ -372,7 +374,8 @@ function SidebarLink({ item, active }: { item: NavItem; active: boolean }) {
 
 function MobileTabs({ counts, role }: { counts: Record<string, number>; role: Role }) {
   const pathname = usePathname();
-  const items = [...navItems(pathname, counts, role), SETTINGS];
+  // Settings belong to the agency view: inside an account the tabs are about that client.
+  const items = [...navItems(pathname, counts, role), ...(accountIdFrom(pathname) === null ? [SETTINGS] : [])];
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 grid border-t border-[#dfe3e8] bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"

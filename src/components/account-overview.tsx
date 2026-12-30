@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bookmark, CalendarDays, CircleCheck, Eye, Heart, ImageOff, Mail, MessageCircle, Play, RefreshCw, Send, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bookmark, CircleCheck, Eye, Heart, ImageOff, Mail, MessageCircle, Play, RefreshCw, Send, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { AccountAvatar } from "./account-avatar";
 import { apiFetch } from "./api-fetch";
 import { useShell, type ManagedAccount } from "./app-shell";
@@ -35,6 +35,7 @@ function shortRange(start: string, end: string) {
   return start === end ? `${day(first)} ${dayMonth.format(first).split(" ").slice(1).join(" ")}` : `${day(first)} – ${day(last)} ${dayMonth.format(last).split(" ").slice(1).join(" ")}`;
 }
 
+
 function change(metric: { current: number | null; previous: number | null }) {
   if (metric.current === null || metric.previous === null || metric.previous === 0) return null;
   return Math.round(((metric.current - metric.previous) / metric.previous) * 100);
@@ -52,6 +53,7 @@ function Overview({ account }: { account: ManagedAccount }) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState<number | null>(null);
+  const unreadComments = useUnreadComments(account.id);
 
   const load = useCallback(async () => {
     try {
@@ -102,7 +104,6 @@ function Overview({ account }: { account: ManagedAccount }) {
     dismiss(alerts.map((alert) => alert.key));
   }
 
-  const base = `/comptes/${encodeURIComponent(account.id)}`;
 
   return (
     <div>
@@ -119,47 +120,23 @@ function Overview({ account }: { account: ManagedAccount }) {
                 </span>
               )}
               {now !== null && data && (
-                <span>{data.scanning ? "Actualisation en cours…" : data.checkedAt ? `Actualisé ${ago(data.checkedAt, now)}` : "Jamais actualisé"}</span>
+                // The refresh sits with the date it changes, not as a big button.
+                <span className="flex items-center gap-1">
+                  {data.scanning ? "Actualisation en cours…" : data.checkedAt ? `Actualisé ${ago(data.checkedAt, now)}` : "Jamais actualisé"}
+                  <button
+                    type="button"
+                    onClick={() => void post({ action: "scan" })}
+                    disabled={data.scanning}
+                    aria-label="Actualiser tous les comptes maintenant"
+                    title="Actualiser tous les comptes maintenant"
+                    className="-my-1 grid size-7 place-items-center rounded-full text-[#238bd0] hover:bg-[#e8f1fb] disabled:text-[#9aa3b2] disabled:hover:bg-transparent"
+                  >
+                    <RefreshCw size={14} className={data.scanning ? "animate-spin" : ""} />
+                  </button>
+                </span>
               )}
             </p>
           </div>
-        </div>
-        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <button
-            type="button"
-            onClick={() => void post({ action: "scan" })}
-            disabled={!data || data.scanning}
-            title="Actualiser tous les comptes maintenant"
-            className="flex h-10 items-center justify-center gap-2 border border-[#bfc7d1] bg-white px-4 text-sm font-semibold hover:bg-[#f5f7f9] disabled:opacity-60"
-          >
-            <RefreshCw size={16} className={data?.scanning ? "animate-spin" : ""} />
-            Actualiser
-          </button>
-          {agency && (
-            <>
-              <Link
-                href={`${base}/editorial`}
-                className="flex h-10 items-center justify-center gap-2 border border-[#bfc7d1] bg-white px-4 text-sm font-semibold hover:bg-[#f5f7f9]"
-              >
-                <CalendarDays size={16} />
-                Calendrier éditorial
-              </Link>
-              <Link
-                href={`${base}/publication`}
-                className="flex h-10 items-center justify-center gap-2 border border-[#bfc7d1] bg-white px-4 text-sm font-semibold hover:bg-[#f5f7f9]"
-              >
-                <Send size={16} />
-                Publication
-              </Link>
-            </>
-          )}
-          <Link
-            href={`${base}/statistiques`}
-            className="flex h-10 flex-1 items-center justify-center gap-2 bg-[#172033] px-4 text-sm font-semibold text-white hover:bg-[#273550] sm:flex-none"
-          >
-            Statistiques détaillées
-            <ArrowRight size={16} />
-          </Link>
         </div>
       </div>
 
@@ -174,18 +151,7 @@ function Overview({ account }: { account: ManagedAccount }) {
         error ? null : <PageLoader />
       ) : (
         <div className="flex flex-col gap-8">
-          {data.snapshot ? (
-            <KeyFigures snapshot={data.snapshot} now={now} />
-          ) : (
-            <div className="border border-dashed border-[#cfd5dd] bg-white px-6 py-8 text-center text-sm text-[#687386]">
-              <b className="text-[#384456]">Pas encore de données pour ce compte</b>
-              <p className="mt-1">
-                {data.scanning
-                  ? "L’actualisation est en cours, les chiffres apparaîtront dans un instant."
-                  : "Les chiffres apparaissent après la prochaine actualisation automatique, ou cliquez sur « Actualiser »."}
-              </p>
-            </div>
-          )}
+          {unreadComments ? <NewComments accountId={account.id} count={unreadComments} /> : null}
 
           <section>
             <div className="mb-3 flex items-center justify-between gap-3">
@@ -216,6 +182,19 @@ function Overview({ account }: { account: ManagedAccount }) {
               </ul>
             )}
           </section>
+
+          {data.snapshot ? (
+            <KeyFigures snapshot={data.snapshot} now={now} />
+          ) : (
+            <div className="border border-dashed border-[#cfd5dd] bg-white px-6 py-8 text-center text-sm text-[#687386]">
+              <b className="text-[#384456]">Pas encore de données pour ce compte</b>
+              <p className="mt-1">
+                {data.scanning
+                  ? "L’actualisation est en cours, les chiffres apparaîtront dans un instant."
+                  : "Les chiffres apparaissent après la prochaine actualisation automatique, ou cliquez sur la flèche ↻ à côté de la date d’actualisation."}
+              </p>
+            </div>
+          )}
 
           {agency && <UpcomingPosts accountId={account.id} />}
 
@@ -372,4 +351,45 @@ function PostImage({ src }: { src: string | null }) {
       </div>
     );
   return <img src={src} alt="" onError={() => setFailed(true)} className="aspect-square w-full bg-[#eef1f5] object-cover" />;
+}
+
+/** New comments since the last visit; null while unknown or when they cannot be read. */
+function useUnreadComments(accountId: string) {
+  const [unread, setUnread] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch(`/api/comments?accountId=${encodeURIComponent(accountId)}&summary=1`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload: { unread?: number } | null) => {
+        if (!cancelled && typeof payload?.unread === "number") setUnread(payload.unread);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId]);
+  return unread;
+}
+
+/** "3 nouveaux commentaires", linking to the inbox. */
+function NewComments({ accountId, count }: { accountId: string; count: number }) {
+  return (
+    <Link
+      href={`/comptes/${encodeURIComponent(accountId)}/commentaires`}
+      className="flex items-center gap-3 border border-[#f5c9d8] bg-[#fdf3f7] px-4 py-3 text-sm text-[#7d1f43] hover:border-[#e9a3bd]"
+    >
+      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#d6336c] text-white">
+        <MessageCircle size={17} />
+      </span>
+      <span className="flex-1">
+        <b>
+          {count} nouveau{count > 1 ? "x" : ""} commentaire{count > 1 ? "s" : ""}
+        </b>{" "}
+        depuis votre dernière visite
+      </span>
+      <span className="inline-flex items-center gap-1 font-semibold">
+        Répondre <ArrowRight size={15} />
+      </span>
+    </Link>
+  );
 }

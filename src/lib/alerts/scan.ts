@@ -29,7 +29,7 @@ async function checkAccount(account: { id: string; username: string; tokenExpire
       posts: snapshot.posts.slice(0, 12),
     });
   } catch (error) {
-    const status = error instanceof InstagramApiError ? error.status : 0;
+    const status = error instanceof InstagramApiError && error.reason !== "permission" ? error.status : 0;
     const reason = status === 401 ? "token_invalid" : status === 403 ? "api_blocked" : status === 404 ? "account_missing" : null;
     // Rate limit or a Meta hiccup: keep the current alerts and try again at the next check.
     if (!reason) {

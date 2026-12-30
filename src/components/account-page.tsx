@@ -7,6 +7,7 @@ import { Calendar } from "./calendar";
 import { EditorialCalendar } from "./plan-board";
 import { Dashboard } from "./dashboard";
 import { Campaigns } from "./campaigns";
+import { CommentsInbox } from "./comments-inbox";
 
 export function PageLoader() {
   return (
@@ -74,4 +75,9 @@ export function AccountEditorial() {
 
 export function AccountReports() {
   return <WithAccount>{(account) => <Campaigns key={account.id} account={account} />}</WithAccount>;
+}
+
+/** "Commentaires": open to Meta's reviewers too, it is what the comments permission is for. */
+export function AccountComments() {
+  return <WithAccount>{(account) => <CommentsInbox key={account.id} account={account} />}</WithAccount>;
 }

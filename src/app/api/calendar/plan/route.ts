@@ -13,7 +13,7 @@ import { getPostHistory, InstagramApiError } from "@/lib/instagram/client";
 const parisDay = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
 
 /**
- * POST { accountId, month: "2027-01", counts: { feed, reels, stories }, context, provider: "openai" | "claude", model } — reads the account's latest posts,
+ * POST { accountId, month: "2027-01", counts: { feed, reels, stories }, context, provider: "openai", model } — reads the account's latest posts,
  * summarizes what worked, then asks the AI for the month's plan. The plan is kept (one per
  * account, the new one replaces the last) so the agency can come back to it; the suggestions
  * it picks are added to the calendar by the browser, as drafts.

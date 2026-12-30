@@ -79,6 +79,27 @@ export function getCampaign(month: string): CampaignView {
   return { month, period, busy: jobs.has(month), items, missing, months };
 }
 
+export type AccountReportsView = {
+  reports: Array<{
+    month: string;
+    busy: boolean;
+    row: CampaignView["items"][number] | (CampaignView["missing"][number] & { status: "missing" });
+  }>;
+};
+
+/** One account's reports, most recent month first: the last complete month, then every month with a report. */
+export function getAccountReports(accountId: string): AccountReportsView {
+  const reports: AccountReportsView["reports"] = [];
+  recentMonths().forEach((month, index) => {
+    const campaign = getCampaign(month);
+    const item = campaign.items.find((entry) => entry.accountId === accountId);
+    const missing = campaign.missing.find((entry) => entry.accountId === accountId);
+    if (item) reports.push({ month, busy: campaign.busy, row: item });
+    else if (index === 0 && missing) reports.push({ month, busy: campaign.busy, row: { ...missing, status: "missing" } });
+  });
+  return { reports };
+}
+
 /** Meta's image URLs expire within days: embed the thumbnails so a report reviewed today still renders later. */
 async function embedThumbnails(report: ReportData): Promise<ReportData> {
   const topContent = await Promise.all(report.topContent.map(async (item) => {

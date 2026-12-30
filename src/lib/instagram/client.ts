@@ -12,7 +12,8 @@ const API_VERSION = process.env.INSTAGRAM_API_VERSION ?? "v25.0";
 const tokenContext = new AsyncLocalStorage<string>();
 
 export class InstagramApiError extends Error {
-  constructor(public readonly status = 502, message = "Instagram n’a pas pu fournir les statistiques demandées.") {
+  /** "permission": the token lacks a permission the call needs (Meta error 10, or 200 other than a block). */
+  constructor(public readonly status = 502, message = "Instagram n’a pas pu fournir les statistiques demandées.", public readonly reason?: "permission") {
     super(message);
   }
 }
@@ -29,6 +30,9 @@ function toSafeApiError(status: number, payload: MetaErrorPayload): InstagramApi
   if (metaError?.code === 190 || status === 401) {
     return new InstagramApiError(401, "Le token Instagram est invalide ou expiré. Générez un nouveau token avec les autorisations Insights.");
   }
+  if (metaError?.code === 10 || (metaError?.code === 200 && metaError.message !== "API access blocked.")) {
+    return new InstagramApiError(403, "Ce compte n’a pas donné à l’application l’autorisation nécessaire. Reconnectez-le.", "permission");
+  }
   if (status === 429) {
     return new InstagramApiError(429, "La limite de requêtes Instagram est atteinte. Réessayez dans quelques minutes.");
   }
@@ -41,11 +45,11 @@ function getToken() {
   return token;
 }
 
-async function graphRequest<T>(path: string, params: Record<string, string>, attempts = 2): Promise<T> {
-  const url = new URL(`${GRAPH_URL}/${API_VERSION}${path}`);
+export async function graphRequest<T>(path: string, params: Record<string, string>, attempts = 2, method: "GET" | "POST" | "DELETE" = "GET"): Promise<T> {
+  const url = new URL(path.startsWith(GRAPH_URL) ? path : `${GRAPH_URL}/${API_VERSION}${path}`);
   Object.entries({ ...params, access_token: getToken() }).forEach(([key, value]) => url.searchParams.set(key, value));
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    const response = await fetch(url, { method, cache: "no-store", signal: AbortSignal.timeout(15_000) });
     if (response.ok) return response.json() as Promise<T>;
     const payload = await response.json().catch(() => ({})) as MetaErrorPayload;
     if ((response.status === 429 || response.status >= 500) && attempt + 1 < attempts) {
@@ -360,6 +364,13 @@ export async function getMediaPicture(accountId: string, mediaId: string): Promi
   if (isDemoAccount(accountId)) return demoMonitoringSnapshot(accountId).posts.find((post) => post.id === mediaId)?.imageUrl ?? null;
   const media = await tokenContext.run(token, () => graphRequest<{ media_url?: string; thumbnail_url?: string }>(`/${encodeURIComponent(mediaId)}`, { fields: "media_url,thumbnail_url" }));
   return media.thumbnail_url ?? media.media_url ?? null;
+}
+
+/** Runs `task` with the account's token for every graphRequest inside it. */
+export function withAccountToken<T>(accountId: string, task: () => Promise<T>): Promise<T> {
+  const token = getAccountToken(accountId);
+  if (!token) throw new InstagramApiError(404, "Compte Instagram introuvable.");
+  return tokenContext.run(token, task);
 }
 
 export async function verifyInstagramToken(token: string) {

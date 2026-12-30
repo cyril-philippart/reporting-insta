@@ -5,23 +5,17 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
-  CalendarDays,
   Camera,
-  Check,
   ChevronDown,
-  Download,
   ExternalLink,
   Eye,
   Heart,
   Info,
   LoaderCircle,
-  Mail,
   RefreshCw,
-  Send,
   Sparkles,
   TriangleAlert,
   Users,
-  X,
 } from "lucide-react";
 import {
   METRICS,
@@ -31,7 +25,7 @@ import {
   type ReportData,
   type TopContent,
 } from "@/lib/reporting/types";
-import { followersCaption, formatPeriodLabel, formatPeriodShort } from "@/lib/reporting/dates";
+import { followersCaption, formatPeriodShort } from "@/lib/reporting/dates";
 import {
   ENGAGEMENT_DESCRIPTION,
   formatPercent,
@@ -42,19 +36,10 @@ import { ViewsChart } from "./views-chart";
 import { AccountTitle } from "./account-avatar";
 import { apiFetch } from "./api-fetch";
 import { useShell } from "./app-shell";
-import { PdfPreviewDialog } from "./pdf-preview-dialog";
+import { PeriodPicker, periodLabel as formatRange } from "./period-picker";
 
 const number = new Intl.NumberFormat("fr-FR");
 const iso = (date: Date) => date.toISOString().slice(0, 10);
-
-function emailPeriodLabel(date: string) {
-  const month = new Intl.DateTimeFormat("fr-FR", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${date}T12:00:00Z`));
-  return /^[aeiouyh]/i.test(month) ? `d’${month}` : `de ${month}`;
-}
 
 class ReportFetchError extends Error {
   constructor(
@@ -113,26 +98,10 @@ export function Dashboard({ accountId }: { accountId: string }) {
   );
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [pdfLoading, setPdfLoading] = useState(false);
-  const [pdfPreviewUrl, setPdfPreviewUrl] = useState("");
   const [analysis, setAnalysis] = useState("");
   const [analysisLoading, setAnalysisLoading] = useState(false);
-  const [emailOpen, setEmailOpen] = useState(false);
-  const [emailLoading, setEmailLoading] = useState(false);
-  const [emailRecipient, setEmailRecipient] = useState("");
-  const [emailSubject, setEmailSubject] = useState("");
-  const [emailMessage, setEmailMessage] = useState(
-    "Bonjour,\n\nVeuillez trouver ci-joint votre rapport de performances Instagram.\n\nBien cordialement,\nL’équipe CYNES",
-  );
-  const [emailStatus, setEmailStatus] = useState("");
-  const { accounts, role } = useShell();
+  const { accounts } = useShell();
   const account = accounts.find((item) => item.id === accountId);
-  useEffect(
-    () => () => {
-      if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
-    },
-    [pdfPreviewUrl],
-  );
   async function load(event: React.FormEvent) {
     event.preventDefault();
     await loadReport(accountId);
@@ -193,141 +162,8 @@ export function Dashboard({ accountId }: { accountId: string }) {
     }
   }
 
-  async function createPdfBlob() {
-    if (!report) throw new Error("Aucun rapport chargé.");
-    const reportAnalysis = analysis || (await generateAnalysis());
-    const response = await apiFetch("/api/report/pdf", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ report, analysis: reportAnalysis }),
-    });
-    if (!response.ok) {
-      const payload = await response.json();
-      throw new Error(payload.error ?? "Impossible de générer le PDF.");
-    }
-    return response.blob();
-  }
-
-  async function download() {
-    if (!report) return;
-    setPdfLoading(true);
-    setError("");
-    try {
-      const url = URL.createObjectURL(await createPdfBlob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `cynes-instagram-${start}-${end}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : "Une erreur inattendue est survenue.",
-      );
-    } finally {
-      setPdfLoading(false);
-    }
-  }
-
-  async function previewPdf() {
-    if (!report) return;
-    setPdfLoading(true);
-    setError("");
-    try {
-      const url = URL.createObjectURL(await createPdfBlob());
-      setPdfPreviewUrl((current) => {
-        if (current) URL.revokeObjectURL(current);
-        return url;
-      });
-    } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : "Impossible de générer l’aperçu.",
-      );
-    } finally {
-      setPdfLoading(false);
-    }
-  }
-
-  function openEmailDialog() {
-    if (!report) return;
-    setEmailRecipient(
-      accounts.find((account) => account.id === accountId)?.clientEmail ?? "",
-    );
-    setEmailSubject(
-      `Rapport Instagram @${report.account.username} - ${formatPeriodLabel(report.period.start, report.period.end)}`,
-    );
-    setEmailMessage(
-      `Bonjour,\n\nVeuillez trouver ci-joint votre rapport de performances Instagram pour le mois ${emailPeriodLabel(report.period.end)}.\n\nBien cordialement,\nL’équipe CYNES`,
-    );
-    setEmailStatus("");
-    setEmailOpen(true);
-  }
-
-  async function sendEmail(event: React.FormEvent) {
-    event.preventDefault();
-    if (!report) return;
-    setEmailLoading(true);
-    setEmailStatus("");
-    setError("");
-    try {
-      const reportAnalysis = analysis || (await generateAnalysis());
-      const response = await apiFetch("/api/report/email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          report,
-          analysis: reportAnalysis,
-          recipient: emailRecipient,
-          subject: emailSubject,
-          message: emailMessage,
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok)
-        throw new Error(payload.error ?? "Impossible d’envoyer le rapport.");
-      setEmailStatus(
-        payload.simulated
-          ? "Envoi simulé avec succès."
-          : "Rapport envoyé avec succès.",
-      );
-    } catch (reason) {
-      setEmailStatus(
-        reason instanceof Error
-          ? reason.message
-          : "Impossible d’envoyer le rapport.",
-      );
-    } finally {
-      setEmailLoading(false);
-    }
-  }
-
   return (
     <>
-        {emailOpen && (
-          <EmailDialog
-            recipient={emailRecipient}
-            subject={emailSubject}
-            message={emailMessage}
-            status={emailStatus}
-            loading={emailLoading}
-            onRecipientChange={setEmailRecipient}
-            onSubjectChange={setEmailSubject}
-            onMessageChange={setEmailMessage}
-            onClose={() => {
-              if (!emailLoading) setEmailOpen(false);
-            }}
-            onSubmit={sendEmail}
-          />
-        )}
-        {pdfPreviewUrl && (
-          <PdfPreviewDialog
-            url={pdfPreviewUrl}
-            onClose={() => setPdfPreviewUrl("")}
-          />
-        )}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4 2xl:mb-4">
           {account ? (
             <AccountTitle account={account} title="Statistiques" subtitle="Analyse des performances sur la période choisie" />
@@ -337,62 +173,20 @@ export function Dashboard({ accountId }: { accountId: string }) {
               <p className="mt-2 text-sm text-[#687386]">Analyse des performances sur la période choisie</p>
             </div>
           )}
-          {report && !loading && (
-            // Mobile: equal buttons on one row with short labels (no e-mail for Meta's reviewers).
-            <div className={`grid w-full ${role === "admin" ? "grid-cols-3" : "grid-cols-2"} gap-2 sm:flex sm:w-auto sm:flex-wrap sm:gap-3`}>
-              <button
-                onClick={previewPdf}
-                disabled={pdfLoading}
-                className="flex h-10 items-center justify-center gap-1.5 bg-[#172033] px-2 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-60 sm:gap-2 sm:px-4"
-              >
-                {pdfLoading ? (
-                  <LoaderCircle size={17} className="animate-spin" />
-                ) : (
-                  <Eye size={17} />
-                )}
-                <span className="sm:hidden">Aperçu</span>
-                <span className="hidden sm:inline">Aperçu du PDF</span>
-              </button>
-              {role === "admin" && (
-                <button
-                  onClick={openEmailDialog}
-                  className="flex h-10 items-center justify-center gap-1.5 border border-[#bfc7d1] bg-white px-2 text-sm font-semibold hover:bg-[#f5f7f9] sm:gap-2 sm:px-4"
-                >
-                  <Mail size={17} />
-                  <span className="sm:hidden">E-mail</span>
-                  <span className="hidden sm:inline">Envoyer par e-mail</span>
-                </button>
-              )}
-              <button
-                onClick={download}
-                disabled={pdfLoading}
-                className="flex h-10 items-center justify-center gap-1.5 border border-[#bfc7d1] bg-white px-2 text-sm font-semibold hover:bg-[#f5f7f9] disabled:opacity-60 sm:gap-2 sm:px-4"
-              >
-                <Download size={17} />
-                <span className="sm:hidden">PDF</span>
-                <span className="hidden sm:inline">
-                  {pdfLoading ? "Génération…" : "Télécharger le rapport PDF"}
-                </span>
-              </button>
-            </div>
-          )}
         </div>
         <form
           onSubmit={load}
-          className="-mx-5 grid grid-cols-2 items-end gap-3 border-y border-[#dfe3e8] bg-white px-5 py-4 sm:mx-0 sm:gap-4 sm:px-5 sm:py-5 2xl:py-4 lg:grid-cols-[minmax(0,260px)_minmax(0,260px)_auto] lg:justify-start lg:px-6 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1"
+          className="-mx-5 grid items-end gap-3 border-y border-[#dfe3e8] bg-white px-5 py-4 sm:mx-0 sm:grid-cols-[minmax(0,340px)_auto] sm:justify-start sm:gap-4 sm:px-5 sm:py-5 2xl:py-4 lg:px-6"
         >
-          <DateField
-            label="Date de début"
-            value={start}
-            max={end}
-            onChange={setStart}
-          />
-          <DateField
-            label="Date de fin"
-            value={end}
-            min={start}
-            max={today}
-            onChange={setEnd}
+          <PeriodPicker
+            start={start}
+            end={end}
+            today={today}
+            disabled={loading}
+            onChange={(nextStart, nextEnd) => {
+              setStart(nextStart);
+              setEnd(nextEnd);
+            }}
           />
           <button
             disabled={loading || !accountId}
@@ -499,168 +293,9 @@ export function Dashboard({ accountId }: { accountId: string }) {
   );
 }
 
-function EmailDialog({
-  recipient,
-  subject,
-  message,
-  status,
-  loading,
-  onRecipientChange,
-  onSubjectChange,
-  onMessageChange,
-  onClose,
-  onSubmit,
-}: {
-  recipient: string;
-  subject: string;
-  message: string;
-  status: string;
-  loading: boolean;
-  onRecipientChange: (value: string) => void;
-  onSubjectChange: (value: string) => void;
-  onMessageChange: (value: string) => void;
-  onClose: () => void;
-  onSubmit: (event: React.FormEvent) => void;
-}) {
-  const simulated = status === "Envoi simulé avec succès.";
-  const sent = simulated || status === "Rapport envoyé avec succès.";
-
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-[#172033]/40 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <form
-        onSubmit={onSubmit}
-        role="dialog"
-        aria-modal="true"
-        className="w-full max-w-xl rounded-[6px] border border-[#dfe3e8] bg-white shadow-2xl"
-      >
-        {sent ? (
-          <div className="relative flex min-h-80 flex-col items-center justify-center px-8 py-12 text-center">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Fermer"
-              className="absolute right-4 top-4 grid size-8 place-items-center text-[#687386] hover:bg-[#f1f3f5]"
-            >
-              <X size={18} />
-            </button>
-            <div className="grid size-16 place-items-center rounded-full bg-[#eaf8f1] text-[#16835b]">
-              <Check size={34} strokeWidth={2.5} />
-            </div>
-            <h2 className="mt-5 text-xl font-bold">
-              {simulated ? "Envoi simulé" : "Rapport envoyé"}
-            </h2>
-            <p className="mt-2 max-w-sm text-sm leading-6 text-[#687386]">
-              {simulated
-                ? `Le parcours fonctionne correctement. Aucun e-mail réel n’a été envoyé à ${recipient}.`
-                : `L’e-mail et le rapport PDF ont bien été envoyés à ${recipient}.`}
-            </p>
-            <button
-              type="button"
-              onClick={onClose}
-              className="mt-7 h-10 bg-[#172033] px-6 text-sm font-semibold text-white hover:bg-[#273550]"
-            >
-              Fermer
-            </button>
-          </div>
-        ) : (
-          <>
-        <div className="flex items-start justify-between border-b border-[#e5e9ef] p-5">
-          <div className="flex gap-3">
-            <div className="grid size-10 place-items-center rounded-full bg-[#eef5fa] text-[#238bd0]">
-              <Mail size={19} />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold">Envoyer le rapport</h2>
-              <p className="mt-1 text-sm text-[#687386]">
-                Le rapport PDF sera joint automatiquement.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            aria-label="Fermer"
-            className="grid size-8 place-items-center text-[#687386] hover:bg-[#f1f3f5]"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="space-y-4 p-5">
-          <label className="block text-xs font-semibold uppercase text-[#687386]">
-            Destinataire
-            <input
-              type="email"
-              value={recipient}
-              onChange={(event) => onRecipientChange(event.target.value)}
-              placeholder="client@entreprise.fr"
-              required
-              className="mt-2 h-11 w-full border border-[#cfd5dd] px-3 text-sm font-normal normal-case text-[#172033] outline-none focus:border-[#238bd0]"
-            />
-          </label>
-          <label className="block text-xs font-semibold uppercase text-[#687386]">
-            Objet
-            <input
-              value={subject}
-              onChange={(event) => onSubjectChange(event.target.value)}
-              maxLength={180}
-              required
-              className="mt-2 h-11 w-full border border-[#cfd5dd] px-3 text-sm font-normal normal-case text-[#172033] outline-none focus:border-[#238bd0]"
-            />
-          </label>
-          <label className="block text-xs font-semibold uppercase text-[#687386]">
-            Message
-            <textarea
-              value={message}
-              onChange={(event) => onMessageChange(event.target.value)}
-              rows={6}
-              maxLength={3000}
-              className="mt-2 w-full resize-y border border-[#cfd5dd] p-3 text-sm font-normal normal-case leading-6 text-[#172033] outline-none focus:border-[#238bd0]"
-            />
-          </label>
-          {status && (
-            <div
-              className="border border-[#efc6c8] bg-[#fff7f7] px-4 py-3 text-sm text-[#a82c35]"
-            >
-              {status}
-            </div>
-          )}
-        </div>
-        <div className="flex justify-end gap-3 border-t border-[#e5e9ef] px-5 py-4">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            className="h-10 border border-[#cfd5dd] bg-white px-4 text-sm font-semibold hover:bg-[#f5f7f9]"
-          >
-            Annuler
-          </button>
-          <button
-            disabled={loading}
-            className="flex h-10 items-center gap-2 bg-[#172033] px-5 text-sm font-semibold text-white hover:bg-[#273550] disabled:opacity-60"
-          >
-            {loading ? (
-              <LoaderCircle size={17} className="animate-spin" />
-            ) : (
-              <Send size={17} />
-            )}{" "}
-            {loading ? "Envoi…" : "Envoyer"}
-          </button>
-        </div>
-          </>
-        )}
-      </form>
-    </div>
-  );
-}
 
 function KpiOverview({ report }: { report: ReportData }) {
-  const periodLabel = formatPeriodLabel(report.period.start, report.period.end);
+  const periodLabel = formatRange(report.period.start, report.period.end);
   const followersCount = report.account?.followersCount;
   const hasFollowersCount =
     typeof followersCount === "number" && Number.isFinite(followersCount);
@@ -837,7 +472,7 @@ function MetricPanel({
           </div>
           <p className="mb-1 text-xs italic text-[#7b8493]">
             par rapport à{" "}
-            {formatPeriodLabel(previousPeriod.start, previousPeriod.end)}
+            {formatRange(previousPeriod.start, previousPeriod.end)}
           </p>
         </div>
       </div>
@@ -875,7 +510,7 @@ function TopContentSection({
           />
         </div>
         <span className="text-sm italic text-[#687386]">
-          {formatPeriodLabel(period.start, period.end)}
+          {formatRange(period.start, period.end)}
         </span>
       </div>
       {items.length ? (
@@ -1021,42 +656,6 @@ function InfoPopover({
   );
 }
 
-function DateField({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  min?: string;
-  max?: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="block min-w-0">
-      <span className="mb-2 block text-xs font-semibold uppercase text-[#687386]">
-        {label}
-      </span>
-      <span className="relative block min-w-0">
-        <CalendarDays
-          className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-[#687386]"
-          size={18}
-        />
-        <input
-          className="block h-11 w-full min-w-0 max-w-full appearance-none rounded-none border border-[#cfd5dd] bg-white py-0 pl-10 pr-3 text-left text-sm leading-[42px] outline-none focus:border-[#238bd0] [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:leading-[42px]"
-          type="date"
-          value={value}
-          min={min}
-          max={max}
-          onChange={(e) => onChange(e.target.value)}
-          required
-        />
-      </span>
-    </label>
-  );
-}
 function Status({ children }: { children: React.ReactNode }) {
   return (
     <div className="mt-8 grid min-h-[390px] place-items-center border border-dashed border-[#cfd5dd] bg-white px-6 text-center text-sm text-[#687386]">

@@ -638,7 +638,7 @@ function GeneratingOverlay({ month, total, ai }: { month: string; total: number;
   );
 }
 
-function ConfirmDialog({ title, confirmLabel, children, onCancel, onConfirm }: { title: string; confirmLabel: string; children: React.ReactNode; onCancel: () => void; onConfirm: () => void }) {
+export function ConfirmDialog({ title, confirmLabel, children, onCancel, onConfirm }: { title: string; confirmLabel: string; children: React.ReactNode; onCancel: () => void; onConfirm: () => void }) {
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") onCancel();
